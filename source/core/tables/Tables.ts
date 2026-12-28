@@ -23,6 +23,7 @@ interface PaletteSection {
 	readonly horizontalDistances: readonly (readonly (null | number)[])[];
 	readonly hueDegrees: number;
 	readonly hueRadians: number;
+	readonly referenceHueDistance: number;
 	readonly rows: readonly PaletteRow[];
 	readonly verticalDistances: readonly (readonly (null | number)[])[];
 }
@@ -60,11 +61,11 @@ function sampleCell(
 	hueRadians: number,
 	chroma: number,
 ): null | PaletteCell {
-	const rgb = models_.sampleColorRgb(mode, lightness, hueRadians, chroma);
-	if (rgb === null) {
+	const oklch = models_.sampleColorOklch(mode, lightness, hueRadians, chroma);
+	if (oklch === null) {
 		return null;
 	}
-	return {css: fairlch_.rgbToCss(rgb), oklch: fairlch_.rgbToOklch(rgb)};
+	return {css: fairlch_.oklchToCss(oklch), oklch: oklch};
 }
 function cellCss(
 	mode: types_.ColorModelId,
@@ -158,70 +159,85 @@ function createPalette(state: params_.PalettePageState): PaletteResult {
 			}
 		}
 	}
-	const sections: PaletteSection[] = hues.map((hueRadians): PaletteSection => {
-		const sampledRows: readonly (readonly (null | PaletteCell)[])[] =
-			lightnesses.map((lightness): readonly (null | PaletteCell)[] => {
-				return chromas.map((chroma): null | PaletteCell => {
-					return sampleCell(state.model, lightness, hueRadians, chroma);
-				});
-			});
-		const rows: PaletteRow[] = sampledRows.map(
-			(sampledRow, rowIndex): PaletteRow => {
-				const lightness = lightnesses[rowIndex] ?? 0;
-				return {
-					cells: sampledRow.map((cell): null | string => {
-						return cell?.css ?? null;
-					}),
-					lightness: lightness,
-				};
-			},
-		);
-		const horizontalDistances = sampledRows.map(
-			(sampledRow): readonly (null | number)[] => {
-				const distances: (null | number)[] = [];
-				for (
-					let chromaIndex = 0;
-					chromaIndex < sampledRow.length - 1;
-					chromaIndex = chromaIndex + 1
-				) {
-					distances.push(
-						neighborDistance(
-							sampledRow[chromaIndex],
-							sampledRow[chromaIndex + 1],
-						),
-					);
-				}
-				return distances;
-			},
-		);
-		const verticalDistances: (readonly (null | number)[])[] = [];
-		for (
-			let lightnessIndex = 0;
-			lightnessIndex < sampledRows.length - 1;
-			lightnessIndex = lightnessIndex + 1
-		) {
-			const currentRow = sampledRows[lightnessIndex];
-			const nextRow = sampledRows[lightnessIndex + 1];
-			if (currentRow === undefined || nextRow === undefined) {
-				continue;
-			}
-			verticalDistances.push(
-				chromas.map((_chroma, chromaIndex): null | number => {
-					return neighborDistance(
-						currentRow[chromaIndex],
-						nextRow[chromaIndex],
-					);
-				}),
-			);
-		}
-		return {
-			horizontalDistances: horizontalDistances,
-			hueDegrees: (hueRadians * 180) / Math.PI,
-			hueRadians: hueRadians,
-			rows: rows,
-			verticalDistances: verticalDistances,
-		};
+	const referenceRingColors = hues.map((hueRadians): types_.OklchColor => {
+		return fairlch_.referenceRingOklchColor(hueRadians);
 	});
+	const sections: PaletteSection[] = hues.map(
+		(hueRadians, sectionIndex): PaletteSection => {
+			const sampledRows: readonly (readonly (null | PaletteCell)[])[] =
+				lightnesses.map((lightness): readonly (null | PaletteCell)[] => {
+					return chromas.map((chroma): null | PaletteCell => {
+						return sampleCell(state.model, lightness, hueRadians, chroma);
+					});
+				});
+			const rows: PaletteRow[] = sampledRows.map(
+				(sampledRow, rowIndex): PaletteRow => {
+					const lightness = lightnesses[rowIndex] ?? 0;
+					return {
+						cells: sampledRow.map((cell): null | string => {
+							return cell?.css ?? null;
+						}),
+						lightness: lightness,
+					};
+				},
+			);
+			const horizontalDistances = sampledRows.map(
+				(sampledRow): readonly (null | number)[] => {
+					const distances: (null | number)[] = [];
+					for (
+						let chromaIndex = 0;
+						chromaIndex < sampledRow.length - 1;
+						chromaIndex = chromaIndex + 1
+					) {
+						distances.push(
+							neighborDistance(
+								sampledRow[chromaIndex],
+								sampledRow[chromaIndex + 1],
+							),
+						);
+					}
+					return distances;
+				},
+			);
+			const verticalDistances: (readonly (null | number)[])[] = [];
+			for (
+				let lightnessIndex = 0;
+				lightnessIndex < sampledRows.length - 1;
+				lightnessIndex = lightnessIndex + 1
+			) {
+				const currentRow = sampledRows[lightnessIndex];
+				const nextRow = sampledRows[lightnessIndex + 1];
+				if (currentRow === undefined || nextRow === undefined) {
+					continue;
+				}
+				verticalDistances.push(
+					chromas.map((_chroma, chromaIndex): null | number => {
+						return neighborDistance(
+							currentRow[chromaIndex],
+							nextRow[chromaIndex],
+						);
+					}),
+				);
+			}
+			const currentRingColor =
+				referenceRingColors[sectionIndex] ?? referenceRingColors[0];
+			const nextRingColor =
+				referenceRingColors[(sectionIndex + 1) % referenceRingColors.length]
+				?? currentRingColor;
+			const referenceHueDistance =
+				currentRingColor === undefined || nextRingColor === undefined ?
+					0
+				:	fairlch_.ciede2000Distance(currentRingColor, nextRingColor);
+			return {
+				horizontalDistances: horizontalDistances,
+				hueDegrees: (hueRadians * 180) / Math.PI,
+				hueRadians: hueRadians,
+				referenceHueDistance: referenceHueDistance,
+				rows: rows,
+				verticalDistances: verticalDistances,
+			};
+		},
+	);
 	for (let hueIndex = 0; hueIndex < sections.length; hueIndex = hueIndex + 1) {
 		const section = sections[hueIndex];
 		if (section === undefined) {

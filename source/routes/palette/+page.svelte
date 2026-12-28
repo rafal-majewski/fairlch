@@ -99,8 +99,9 @@
 	Generate evenly spaced hues, lightness levels and chroma levels. Each table
 	shows lightness rows against chroma columns; numbers between cells show the
 	CIEDE2000 difference between every pair of neighboring colors, vertically and
-	horizontally. The CSS textarea contains custom properties for the whole
-	palette.
+	horizontally. Between hue tables, the CIEDE2000 difference between adjacent
+	hues is shown on the FairLCH reference ring, wrapping around the hue circle.
+	The CSS textarea contains custom properties for the whole palette.
 </p>
 
 <form
@@ -279,6 +280,22 @@
 				</table>
 			</div>
 		</section>
+		{#if palette.sections.length > 1}
+			{@const nextHueIndex = (hueIndex + 1) % palette.sections.length}
+			{@const nextSection = palette.sections[nextHueIndex]}
+			<div
+				class="hue-distance"
+				title="CIEDE2000 between Hue {hueIndex.toString(10)} · {formatHue(
+					section.hueDegrees,
+				)} and Hue {nextHueIndex.toString(10)} · {formatHue(
+					nextSection?.hueDegrees ?? 0,
+				)} on the FairLCH reference ring">
+				<span>ΔE</span>
+				<span class="hue-distance-value">
+					{formatDistance(section.referenceHueDistance)}
+				</span>
+			</div>
+		{/if}
 	{/each}
 </div>
 
@@ -422,6 +439,19 @@
 		.distance-row .distance-cell {
 			height: 12px;
 		}
+	}
+	.hue-distance {
+		align-items: center;
+		align-self: center;
+		color: rgb(255 255 255 / 0.55);
+		display: block flex;
+		font-size: 0.52rem;
+		gap: 0.25rem;
+		white-space: nowrap;
+	}
+	.hue-distance-value {
+		color: rgb(255 255 255 / 0.7);
+		font-variant-numeric: tabular-nums;
 	}
 	.css-output {
 		margin-top: 1.4rem;

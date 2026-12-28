@@ -7,7 +7,6 @@ interface ColorModelInfo {
 	readonly label: string;
 	readonly legacyName: string;
 }
-const converterToRgb = culori.converter(`rgb`);
 const converterToOklch = culori.converter(`oklch`);
 const hslHueOffset = -converterToOklch({h: 0, l: 0.5, mode: `hsl`, s: 1}).h;
 const colorModels: readonly ColorModelInfo[] = [
@@ -60,28 +59,27 @@ function getColorModelInfo(mode: types_.ColorModelId): ColorModelInfo {
 	}
 	return model;
 }
-function createRgbResult(rgb: culori.Rgb): types_.RgbColor {
-	const clampChannel = (channel: number): number => {
-		return Math.min(1, Math.max(0, channel));
-	};
-	return {
-		b: clampChannel(rgb.b),
-		g: clampChannel(rgb.g),
-		r: clampChannel(rgb.r),
-	};
+function createOklchResult(color: culori.Oklch): types_.OklchColor {
+	const hue = Number.isFinite(color.h) ? color.h : 0;
+	return fairlch_.createOklch(color.l, color.c, hue);
 }
-function sampleHslToRgb(
+function sampleHslToOklch(
 	lightness: number,
 	hueRadians: number,
 	chroma: number,
-): null | types_.RgbColor {
+): null | types_.OklchColor {
 	if (lightness < 0 || lightness > 1 || chroma < 0 || chroma > 1) {
 		return null;
 	}
 	const hueDegrees = (hueRadians * 180) / Math.PI;
 	const hue = fairlch_.wrapDegrees(hueDegrees + hslHueOffset);
-	const rgb = converterToRgb({h: hue, l: lightness, mode: `hsl`, s: chroma});
-	return createRgbResult(rgb);
+	const oklch = converterToOklch({
+		h: hue,
+		l: lightness,
+		mode: `hsl`,
+		s: chroma,
+	});
+	return createOklchResult(oklch);
 }
 function getModelMaxWebChroma(
 	mode: types_.ColorModelId,
@@ -121,12 +119,12 @@ function getModelMaxWebChroma(
 		}
 	}
 }
-function sampleColorRgb(
+function sampleColorOklch(
 	mode: types_.ColorModelId,
 	lightness: number,
 	hueRadians: number,
 	chroma: number,
-): null | types_.RgbColor {
+): null | types_.OklchColor {
 	switch (mode) {
 		case `fairlch-mapped`:
 		case `fairlch`: {
@@ -135,17 +133,13 @@ function sampleColorRgb(
 				chroma,
 				hueRadians,
 			);
-			const oklch = fairlch_.convertFairLCHToOklchWithTables(
+			return fairlch_.convertFairLCHToOklchWithTables(
 				fairlchColor,
 				mode === `fairlch`,
 			);
-			if (oklch === null) {
-				return null;
-			}
-			return fairlch_.oklchToRgb(oklch);
 		}
 		case `hsl`: {
-			return sampleHslToRgb(lightness, hueRadians, chroma);
+			return sampleHslToOklch(lightness, hueRadians, chroma);
 		}
 		case `oklch-global`: {
 			if (lightness < 0 || lightness > 1 || chroma < 0) {
@@ -157,12 +151,7 @@ function sampleColorRgb(
 			}
 			const hueDegrees = (hueRadians * 180) / Math.PI;
 			const minimax = fairlch_.getTableMinimaxCuloriChroma(lightness);
-			const oklch = fairlch_.createOklch(
-				lightness,
-				chroma * minimax,
-				hueDegrees,
-			);
-			return fairlch_.oklchToRgb(oklch);
+			return fairlch_.createOklch(lightness, chroma * minimax, hueDegrees);
 		}
 		case `oklch-local`: {
 			if (lightness < 0 || lightness > 1 || chroma < 0 || chroma > 1) {
@@ -170,17 +159,24 @@ function sampleColorRgb(
 			}
 			const hueDegrees = (hueRadians * 180) / Math.PI;
 			const localMax = fairlch_.getTableMaxCuloriChroma(lightness, hueDegrees);
-			const oklch = fairlch_.createOklch(
-				lightness,
-				chroma * localMax,
-				hueDegrees,
-			);
-			return fairlch_.oklchToRgb(oklch);
+			return fairlch_.createOklch(lightness, chroma * localMax, hueDegrees);
 		}
 		default: {
 			return null;
 		}
 	}
+}
+function sampleColorRgb(
+	mode: types_.ColorModelId,
+	lightness: number,
+	hueRadians: number,
+	chroma: number,
+): null | types_.RgbColor {
+	const oklch = sampleColorOklch(mode, lightness, hueRadians, chroma);
+	if (oklch === null) {
+		return null;
+	}
+	return fairlch_.oklchToRgb(oklch);
 }
 function getGlobalMaxWebChroma(mode: types_.ColorModelId): number {
 	const cached = globalMaxWebChromaCache.get(mode);
@@ -215,5 +211,6 @@ export {
 	getGlobalMaxWebChroma,
 	getModelMaxWebChroma,
 	isColorModelId,
+	sampleColorOklch,
 	sampleColorRgb,
 };

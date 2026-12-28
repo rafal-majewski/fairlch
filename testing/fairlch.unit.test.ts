@@ -326,6 +326,7 @@ describe(`FairLCH pages data`, (): void => {
 		expect(section?.horizontalDistances[0]).toHaveLength(2);
 		expect(section?.verticalDistances).toHaveLength(3);
 		expect(section?.verticalDistances[0]).toHaveLength(3);
+		expect(section?.referenceHueDistance).toBeGreaterThan(0);
 	});
 	it(`generates CSS and formula generator targets`, async (): Promise<void> => {
 		const defaults = core.params_.parseGeneratorPageState(

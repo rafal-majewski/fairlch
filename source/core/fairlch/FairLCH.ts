@@ -426,31 +426,47 @@ function getLightnessMapping(): MonotonicMapping {
 	lightnessMappingCache = createMonotonicMapping(samples);
 	return lightnessMappingCache;
 }
+const radiansPerDegree = Math.PI / 180;
+const hueSpeedDeltaRadians = 0.05 * radiansPerDegree;
+const hueMappingStepRadians = 0.5 * radiansPerDegree;
+function degreesToRadians(degrees: number): number {
+	return degrees * radiansPerDegree;
+}
+function radiansToDegrees(radians: number): number {
+	return radians / radiansPerDegree;
+}
 function ringSpeed(
 	lightness: number,
 	chroma: number,
-	hueDegrees: number,
-	delta: number,
+	hueRadians: number,
+	deltaRadians: number,
 ): number {
-	const before = createOklch(lightness, chroma, hueDegrees - delta);
-	const after = createOklch(lightness, chroma, hueDegrees + delta);
-	return differenceFunction(before, after) / (2 * delta);
+	const before = createOklch(
+		lightness,
+		chroma,
+		radiansToDegrees(hueRadians - deltaRadians),
+	);
+	const after = createOklch(
+		lightness,
+		chroma,
+		radiansToDegrees(hueRadians + deltaRadians),
+	);
+	return differenceFunction(before, after) / (2 * deltaRadians);
 }
 function hueArcLength(
 	lightness: number,
 	chroma: number,
-	hueDegrees: number,
+	hueRadians: number,
 ): number {
-	return integrate(0, hueDegrees, (value) => {
-		return ringSpeed(lightness, chroma, value, 0.05);
+	return integrate(0, hueRadians, (value) => {
+		return ringSpeed(lightness, chroma, value, hueSpeedDeltaRadians);
 	});
 }
 function getHueMapping(): MonotonicMapping {
 	if (hueMappingCache !== null) {
 		return hueMappingCache;
 	}
-	const stepInHue = 0.5;
-	const numberOfSteps = Math.round(360 / stepInHue);
+	const numberOfSteps = Math.round(twoPi / hueMappingStepRadians);
 	const samples: MonotonicSample[] = [{culoriValue: 0, webValue: 0}];
 	let accumulatedDistance = 0;
 	let previousColor: CuloriOklch = createOklch(
@@ -459,16 +475,16 @@ function getHueMapping(): MonotonicMapping {
 		0,
 	);
 	for (let index = 1; index <= numberOfSteps; index = index + 1) {
-		const hue = index * stepInHue;
+		const hueRadians = index * hueMappingStepRadians;
 		const currentColor = createOklch(
 			referenceHueRing.lightness,
 			referenceHueRing.chroma,
-			hue,
+			radiansToDegrees(hueRadians),
 		);
 		accumulatedDistance =
 			accumulatedDistance + differenceFunction(previousColor, currentColor);
 		previousColor = currentColor;
-		samples.push({culoriValue: hue, webValue: accumulatedDistance});
+		samples.push({culoriValue: hueRadians, webValue: accumulatedDistance});
 	}
 	const normalizedSamples = samples.map((sample): MonotonicSample => {
 		return {
@@ -483,21 +499,21 @@ function getHueMapping(): MonotonicMapping {
 	return hueMappingCache;
 }
 function computeFairHueExact(
-	culoriHueDegrees: number,
+	oklchHueRadians: number,
 	ring: ReferenceRing = referenceHueRing,
 ): number {
 	if (ring === referenceHueRing) {
-		const key = quantize(culoriHueDegrees);
+		const key = quantize(oklchHueRadians);
 		const cached = fairHueCache.get(key);
 		if (cached !== undefined) {
 			return cached;
 		}
 	}
-	const fullRing = hueArcLength(ring.lightness, ring.chroma, 360);
+	const fullRing = hueArcLength(ring.lightness, ring.chroma, twoPi);
 	if (fullRing <= 0) {
 		return 0;
 	}
-	const hue = wrapDegrees(culoriHueDegrees);
+	const hue = wrapRadians(oklchHueRadians);
 	const result = wrapRadians(
 		(hueArcLength(ring.lightness, ring.chroma, hue) / fullRing) * twoPi,
 	);
@@ -505,28 +521,28 @@ function computeFairHueExact(
 		if (fairHueCache.size > 50000) {
 			fairHueCache.clear();
 		}
-		fairHueCache.set(quantize(culoriHueDegrees), result);
+		fairHueCache.set(quantize(oklchHueRadians), result);
 	}
 	return result;
 }
 function computeCuloriHueExact(
-	webHueRadians: number,
+	fairHueRadians: number,
 	ring: ReferenceRing = referenceHueRing,
 ): number {
 	if (ring === referenceHueRing) {
-		const key = quantize(webHueRadians);
+		const key = quantize(fairHueRadians);
 		const cached = culoriHueCache.get(key);
 		if (cached !== undefined) {
 			return cached;
 		}
 	}
-	const fullRing = hueArcLength(ring.lightness, ring.chroma, 360);
+	const fullRing = hueArcLength(ring.lightness, ring.chroma, twoPi);
 	if (fullRing <= 0) {
 		return 0;
 	}
-	const target = (wrapRadians(webHueRadians) / twoPi) * fullRing;
+	const target = (wrapRadians(fairHueRadians) / twoPi) * fullRing;
 	let low = 0;
-	let high = 360;
+	let high = twoPi;
 	for (let iteration = 0; iteration < 50; iteration = iteration + 1) {
 		const middle = (low + high) / 2;
 		if (hueArcLength(ring.lightness, ring.chroma, middle) < target) {
@@ -535,14 +551,21 @@ function computeCuloriHueExact(
 			high = middle;
 		}
 	}
-	const result = (low + high) / 2;
+	const result = radiansToDegrees((low + high) / 2);
 	if (ring === referenceHueRing) {
 		if (culoriHueCache.size > 50000) {
 			culoriHueCache.clear();
 		}
-		culoriHueCache.set(quantize(webHueRadians), result);
+		culoriHueCache.set(quantize(fairHueRadians), result);
 	}
 	return result;
+}
+function referenceRingOklchColor(fairHueRadians: number): types_.OklchColor {
+	return createOklch(
+		referenceHueRing.lightness,
+		referenceHueRing.chroma,
+		computeCuloriHueExact(fairHueRadians),
+	);
 }
 function findReferenceHueRing(
 	options: {
@@ -558,7 +581,7 @@ function findReferenceHueRing(
 			stepInHue,
 			numberOfIterations,
 		);
-		return hueArcLength(value, chroma, 360);
+		return hueArcLength(value, chroma, twoPi);
 	};
 	const ratio = (Math.sqrt(5) - 1) / 2;
 	let left = 0;
@@ -719,7 +742,11 @@ function getTableMaxWebChroma(
 	const culoriHueDegrees =
 		precise ?
 			computeCuloriHueExact(hueRadians)
-		:	wrapDegrees(getHueMapping().mapWebToCulori(wrapRadians(hueRadians)));
+		:	wrapDegrees(
+				radiansToDegrees(
+					getHueMapping().mapWebToCulori(wrapRadians(hueRadians)),
+				),
+			);
 	const minimax = getTableMinimaxCuloriChroma(culoriLightness);
 	const maximal = getTableMaxCuloriChroma(culoriLightness, culoriHueDegrees);
 	return getMaxWebChromaForTableCoordinates(
@@ -746,7 +773,11 @@ function convertFairLCHToOklchWithTables(
 	const culoriHueDegrees =
 		precise ?
 			computeCuloriHueExact(hueRadians)
-		:	wrapDegrees(getHueMapping().mapWebToCulori(hueRadians));
+		:	wrapDegrees(
+				radiansToDegrees(
+					getHueMapping().mapWebToCulori(wrapRadians(hueRadians)),
+				),
+			);
 	const minimax = getTableMinimaxCuloriChroma(culoriLightness);
 	const maximal = getTableMaxCuloriChroma(culoriLightness, culoriHueDegrees);
 	if (color.chroma < 0) {
@@ -786,7 +817,7 @@ function convertCuloriColorToFairLCH(
 	color: types_.OklchColor,
 ): types_.FairLCHColor {
 	const lightness = computeFairLightnessExact(color.l);
-	const hue = computeFairHueExact(color.h);
+	const hue = computeFairHueExact(degreesToRadians(color.h));
 	const minimax = computeLowestHighestChromaExact(color.l);
 	const chroma = computeFairChromaFromCulori(
 		color.l,
@@ -840,8 +871,8 @@ function convertCuloriColorToFairLCHWithTables(
 		:	getLightnessMapping().mapCuloriToWeb(color.l);
 	const hue =
 		precise ?
-			computeFairHueExact(color.h)
-		:	getHueMapping().mapCuloriToWeb(wrapDegrees(color.h));
+			computeFairHueExact(degreesToRadians(color.h))
+		:	getHueMapping().mapCuloriToWeb(wrapRadians(degreesToRadians(color.h)));
 	const minimax = getTableMinimaxCuloriChroma(color.l);
 	const chroma = computeFairChromaFromCulori(
 		color.l,
@@ -998,6 +1029,7 @@ export {
 	oklchToRgb,
 	oklchToRgbHex,
 	referenceHueRing,
+	referenceRingOklchColor,
 	rgbaToCss,
 	rgbToCss,
 	rgbToHex,

@@ -14,7 +14,7 @@ const referenceHueRing = fairlch_.referenceHueRing;
 const fullHueRingArcLength = fairlch_.hueArcLength(
 	referenceHueRing.lightness,
 	referenceHueRing.chroma,
-	360,
+	2 * Math.PI,
 );
 // Inferred from the model's gamut boundary. FairLCH chroma exceeds 1 and is
 // unbounded mathematically at the poles; the model clamps lightness within
@@ -395,7 +395,7 @@ function getOklchToFairContext(
 		(fairlch_.hueArcLength(
 			referenceHueRing.lightness,
 			referenceHueRing.chroma,
-			oklchHueDegrees,
+			(oklchHueDegrees * Math.PI) / 180,
 		)
 			/ fullHueRingArcLength)
 		* 2
