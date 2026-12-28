@@ -103,21 +103,19 @@ function gaussLegendre(count: number): {
 	return {nodes: nodes, weights: weights};
 }
 const gaussLegendreData = gaussLegendre(32);
+const coarseGaussLegendreData = gaussLegendre(12);
 function integrate(
 	from: number,
 	to: number,
 	f: (value: number) => number,
+	data = gaussLegendreData,
 ): number {
 	const half = (to - from) / 2;
 	const middle = (to + from) / 2;
 	let sum = 0;
-	for (
-		let index = 0;
-		index < gaussLegendreData.nodes.length;
-		index = index + 1
-	) {
-		const node = gaussLegendreData.nodes[index] ?? 0;
-		const weight = gaussLegendreData.weights[index] ?? 0;
+	for (let index = 0; index < data.nodes.length; index = index + 1) {
+		const node = data.nodes[index] ?? 0;
+		const weight = data.weights[index] ?? 0;
 		sum = sum + weight * f(middle + half * node);
 	}
 	return half * sum;
@@ -594,24 +592,53 @@ function findReferenceHueRing(
 		lightness: lightness,
 	};
 }
+function chromaSpeed(
+	lightness: number,
+	chroma: number,
+	hueDegrees: number,
+): number {
+	const delta = Math.max(chroma * 0.01, 1e-6);
+	const before = createOklch(lightness, chroma - delta, hueDegrees);
+	const after = createOklch(lightness, chroma + delta, hueDegrees);
+	return differenceFunction(before, after) / (2 * delta);
+}
+// CIEDE2000 isn't additive, so the distance from gray doesn't give even steps
+// between neighboring chromas. The arc length does, as for lightness and hue.
+function chromaArcLength(
+	lightness: number,
+	chroma: number,
+	hueDegrees: number,
+	precise = true,
+): number {
+	return integrate(
+		0,
+		chroma,
+		(value) => {
+			return chromaSpeed(lightness, value, hueDegrees);
+		},
+		precise ? gaussLegendreData : coarseGaussLegendreData,
+	);
+}
 function computeFairChromaFromCulori(
 	culoriLightness: number,
 	culoriChroma: number,
 	culoriHueDegrees: number,
-	maximalCuloriChroma: number,
+	minimaxCuloriChroma: number,
+	precise = true,
 ): number {
-	const gray = createOklch(culoriLightness, 0, culoriHueDegrees);
-	const maximal = createOklch(
+	const total = chromaArcLength(
 		culoriLightness,
-		maximalCuloriChroma,
+		minimaxCuloriChroma,
 		culoriHueDegrees,
+		precise,
 	);
-	const total = differenceFunction(maximal, gray);
 	if (total <= 0) {
 		return 0;
 	}
-	const color = createOklch(culoriLightness, culoriChroma, culoriHueDegrees);
-	return differenceFunction(color, gray) / total;
+	return (
+		chromaArcLength(culoriLightness, culoriChroma, culoriHueDegrees, precise)
+		/ total
+	);
 }
 function findCuloriChromaForFairChroma(
 	culoriLightness: number,
@@ -619,64 +646,63 @@ function findCuloriChromaForFairChroma(
 	fairChroma: number,
 	minimaxCuloriChroma: number,
 	maximalCuloriChroma: number,
-	numberOfIterations: number,
+	precise = true,
 ): number {
 	if (fairChroma <= 0 || maximalCuloriChroma <= 0) {
 		return 0;
 	}
-	const gray = createOklch(culoriLightness, 0, culoriHueDegrees);
-	const minimaxColor = createOklch(
+	const total = chromaArcLength(
 		culoriLightness,
 		minimaxCuloriChroma,
 		culoriHueDegrees,
+		precise,
 	);
-	const total = differenceFunction(minimaxColor, gray);
 	if (total <= 0) {
 		return 0;
 	}
-	let low = 0;
-	let high = maximalCuloriChroma;
-	for (
-		let iteration = 0;
-		iteration < numberOfIterations;
-		iteration = iteration + 1
-	) {
-		const middle = (low + high) / 2;
-		const color = createOklch(culoriLightness, middle, culoriHueDegrees);
-		const fairValue = differenceFunction(color, gray) / total;
-		if (fairValue < fairChroma) {
-			low = middle;
-		} else {
-			high = middle;
+	const speed = (value: number): number => {
+		return chromaSpeed(culoriLightness, value, culoriHueDegrees);
+	};
+	// Newton's method, starting as if the chroma were proportional
+	let chroma = Math.min(fairChroma * minimaxCuloriChroma, maximalCuloriChroma);
+	let remaining =
+		fairChroma * total
+		- chromaArcLength(culoriLightness, chroma, culoriHueDegrees, precise);
+	for (let iteration = 0; iteration < 8; iteration = iteration + 1) {
+		const next = clamp(
+			chroma + remaining / speed(chroma),
+			0,
+			maximalCuloriChroma,
+		);
+		if (Math.abs(next - chroma) < 1e-7) {
+			return next;
 		}
+		remaining =
+			remaining - integrate(chroma, next, speed, coarseGaussLegendreData);
+		chroma = next;
 	}
-	return (low + high) / 2;
+	return chroma;
 }
 function getMaxWebChromaForTableCoordinates(
 	culoriLightness: number,
 	culoriHueDegrees: number,
 	minimaxCuloriChroma: number,
 	maximalCuloriChroma: number,
+	precise = true,
 ): number {
 	if (minimaxCuloriChroma <= 1e-6 || maximalCuloriChroma <= 1e-9) {
 		return 1;
 	}
-	const gray = createOklch(culoriLightness, 0, culoriHueDegrees);
-	const maximal = createOklch(
-		culoriLightness,
-		maximalCuloriChroma,
-		culoriHueDegrees,
+	return Math.max(
+		1,
+		computeFairChromaFromCulori(
+			culoriLightness,
+			maximalCuloriChroma,
+			culoriHueDegrees,
+			minimaxCuloriChroma,
+			precise,
+		),
 	);
-	const minimax = createOklch(
-		culoriLightness,
-		minimaxCuloriChroma,
-		culoriHueDegrees,
-	);
-	const total = differenceFunction(minimax, gray);
-	if (total <= 0) {
-		return 1;
-	}
-	return Math.max(1, differenceFunction(maximal, gray) / total);
 }
 function getTableMaxWebChroma(
 	lightness: number,
@@ -701,6 +727,7 @@ function getTableMaxWebChroma(
 		culoriHueDegrees,
 		minimax,
 		maximal,
+		precise,
 	);
 }
 function convertFairLCHToOklchWithTables(
@@ -730,6 +757,7 @@ function convertFairLCHToOklchWithTables(
 		culoriHueDegrees,
 		minimax,
 		maximal,
+		precise,
 	);
 	if (color.chroma > maxWeb + 1e-5) {
 		return null;
@@ -743,7 +771,7 @@ function convertFairLCHToOklchWithTables(
 		color.chroma,
 		minimax,
 		maximal,
-		16,
+		precise,
 	);
 	return createOklch(culoriLightness, culoriChroma, culoriHueDegrees);
 }
@@ -799,7 +827,6 @@ function tryConvertFairLCHToCuloriColor(
 		color.chroma,
 		minimax,
 		maximal,
-		16,
 	);
 	return createOklch(culoriLightness, culoriChroma, culoriHueDegrees);
 }
@@ -821,6 +848,7 @@ function convertCuloriColorToFairLCHWithTables(
 		color.c,
 		color.h,
 		minimax,
+		precise,
 	);
 	return createFairLCHColor(lightness, chroma, hue);
 }
@@ -934,6 +962,7 @@ function interpolateFairLCHColors(
 	return result;
 }
 export {
+	chromaArcLength,
 	ciede2000Distance,
 	computeCuloriLightnessExact as computeCuloriLightness,
 	computeFairChromaFromCulori,
@@ -947,6 +976,7 @@ export {
 	fairLCHToCss,
 	fairLCHToRgb,
 	fairLCHToRgbWithTables,
+	findCuloriChromaForFairChroma,
 	findReferenceHueRing,
 	gamutsContainingCuloriColor,
 	getLightnessMapping,

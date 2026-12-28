@@ -24,9 +24,10 @@
 			the minimax-chroma ring has the largest perceptual circumference.
 		</li>
 		<li class="panel-item">
-			<strong>Chroma:</strong> perceptual distance from gray divided by the distance
-			from gray to the minimax gamut chroma at the same lightness. A gamut check succeeds
-			if a color fits in sRGB, Display-P3 or Rec.2020.
+			<strong>Chroma:</strong> CIEDE2000 perceptual arc length from gray, divided
+			by the arc length from gray to the minimax gamut chroma at the same lightness
+			and hue. Equal steps of chroma are therefore equally different. A gamut check
+			succeeds if a color fits in sRGB, Display-P3 or Rec.2020.
 		</li>
 	</ul>
 	<p class="panel-text">
