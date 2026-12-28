@@ -53,13 +53,13 @@
 		<a href={resolve(`/palette`)}>Generate a palette</a>
 	</article>
 	<article class="card">
-		<h2 class="card-title">Standalone generator</h2>
+		<h2 class="card-title">CSS function generator</h2>
 		<p class="card-text">
-			Generate a standalone JavaScript or TypeScript module containing both
-			conversion functions, with configurable lookup-table resolutions and
-			embedded base64 data.
+			Generate a native CSS <code>@function --fairlch()</code> using interpolation
+			tables or analytic formulas, or output a standalone JavaScript/TypeScript converter
+			module.
 		</p>
-		<a href={resolve(`/generate`)}>Generate converter code</a>
+		<a href={resolve(`/generator`)}>Open generator</a>
 	</article>
 	<article class="card">
 		<h2 class="card-title">Convert &amp; interpolate</h2>

@@ -327,4 +327,63 @@ describe(`FairLCH pages data`, (): void => {
 		expect(section?.verticalDistances).toHaveLength(3);
 		expect(section?.verticalDistances[0]).toHaveLength(3);
 	});
+	it(`generates CSS and formula generator targets`, async (): Promise<void> => {
+		const defaults = core.params_.parseGeneratorPageState(
+			new URLSearchParams(),
+		);
+		expect(defaults.target).toBe(`css`);
+		expect(defaults.method).toBe(`interpolation`);
+		const css = core.standalone_.generateGeneratorCode({
+			...defaults,
+			fairChromaSamples: 4,
+			fairHueSamples: 4,
+			fairLightnessSamples: 4,
+		});
+		expect(css).toContain(`@function --fairlch(`);
+		expect(css).toContain(`@function --flch-chroma-sum(`);
+		const formulaCss = core.standalone_.generateGeneratorCode({
+			...defaults,
+			method: `formula`,
+		});
+		expect(formulaCss).toContain(`@function --fairlch(`);
+		expect(formulaCss).toContain(`@function --flch-secant(`);
+		const formulaJs = core.standalone_.generateGeneratorCode({
+			...defaults,
+			method: `formula`,
+			target: `js`,
+		});
+		expect(formulaJs).toContain(`export function fairLCHToOklch(fairlch) {`);
+		expect(formulaJs).toContain(`export function oklchToFairLCH(oklch) {`);
+		const moduleUrl = `data:text/javascript;base64,${Buffer.from(formulaJs).toString(`base64`)}`;
+		// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+		const generated = (await import(/* @vite-ignore */ moduleUrl)) as {
+			readonly fairLCHToOklch: (color: {c: number; h: number; l: number}) => {
+				c: number;
+				h: number;
+				l: number;
+			};
+			readonly oklchToFairLCH: (color: {c: number; h: number; l: number}) => {
+				c: number;
+				h: number;
+				l: number;
+			};
+		};
+		const sample = {c: 0.1, h: 50, l: 0.5};
+		const converted = generated.oklchToFairLCH(sample);
+		const roundTripped = generated.fairLCHToOklch(converted);
+		expect(roundTripped.l).toBeCloseTo(sample.l, 4);
+		expect(roundTripped.c).toBeCloseTo(sample.c, 4);
+		expect(roundTripped.h).toBeCloseTo(sample.h, 2);
+		const standalone = core.standalone_.generateGeneratorCode({
+			...defaults,
+			fairChromaSamples: 4,
+			fairHueSamples: 4,
+			fairLightnessSamples: 4,
+			target: `ts`,
+		});
+		expect(standalone).toContain(`export interface FairLCHColor`);
+		expect(standalone).toContain(
+			`export function fairLCHToOklch(fairlch: FairLCHColor)`,
+		);
+	});
 });

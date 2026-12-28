@@ -25,6 +25,8 @@ export type ColorModelId =
 	`fairlch-mapped` | `fairlch` | `hsl` | `oklch-global` | `oklch-local`;
 export type CylinderSlice = `chroma` | `hue` | `lightness` | `none`;
 export type CylinderRendererId = `css` | `svg` | `three` | `webgl`;
+export type GeneratorMethod = `formula` | `interpolation`;
+export type GeneratorTarget = `css` | `js` | `ts`;
 export interface CameraState {
 	readonly pitch: number;
 	readonly yaw: number;

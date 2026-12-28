@@ -7,6 +7,8 @@ export type {
 	CylinderSlice,
 	FairLCHColor,
 	GamutId,
+	GeneratorMethod,
+	GeneratorTarget,
 	HslColor,
 	OklchColor,
 	Quad,

@@ -43,7 +43,7 @@
 				href={resolve(`/convert`)}>Convert</a>
 			<a
 				class="nav-link"
-				href={resolve(`/generate`)}>Generate</a>
+				href={resolve(`/generator`)}>Generator</a>
 			<a
 				class="nav-link"
 				href={resolve(`/about`)}>About</a>

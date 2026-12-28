@@ -31,6 +31,16 @@ interface GeneratePageState {
 	readonly oklchHueSamples: number;
 	readonly oklchLightnessSamples: number;
 }
+interface GeneratorPageState {
+	readonly fairChromaSamples: number;
+	readonly fairHueSamples: number;
+	readonly fairLightnessSamples: number;
+	readonly method: types_.GeneratorMethod;
+	readonly oklchChromaSamples: number;
+	readonly oklchHueSamples: number;
+	readonly oklchLightnessSamples: number;
+	readonly target: types_.GeneratorTarget;
+}
 interface ConvertPageState {
 	readonly fromC: number;
 	readonly fromH: number;
@@ -262,6 +272,73 @@ function parseConvertPageState(
 		toL: parseNumber(searchParams, `toL`, 0.55, 0, 1),
 	};
 }
+function parseGeneratorTarget(
+	searchParams: SearchParamsReader,
+): types_.GeneratorTarget {
+	const raw = searchParams.get(`target`);
+	if (raw === `js` || raw === `ts`) {
+		return raw;
+	}
+	return `css`;
+}
+function parseGeneratorMethod(
+	searchParams: SearchParamsReader,
+): types_.GeneratorMethod {
+	return searchParams.get(`method`) === `formula` ? `formula` : `interpolation`;
+}
+function parseGeneratorPageState(
+	searchParams: SearchParamsReader,
+): GeneratorPageState {
+	const target = parseGeneratorTarget(searchParams);
+	const method = parseGeneratorMethod(searchParams);
+	const isCss = target === `css`;
+	const defaultHue = isCss ? 12 : 24;
+	const defaultLightness = isCss ? 16 : 96;
+	const defaultChroma = isCss ? 16 : 64;
+	const maximumHue = isCss ? 16 : 128;
+	const maximumLightness = isCss ? 24 : 192;
+	const maximumChroma = isCss ? 24 : 128;
+	return {
+		fairChromaSamples: parseInteger(
+			searchParams,
+			`fc`,
+			defaultChroma,
+			4,
+			maximumChroma,
+		),
+		fairHueSamples: parseInteger(searchParams, `fh`, defaultHue, 4, maximumHue),
+		fairLightnessSamples: parseInteger(
+			searchParams,
+			`fl`,
+			defaultLightness,
+			4,
+			maximumLightness,
+		),
+		method: method,
+		oklchChromaSamples: parseInteger(
+			searchParams,
+			`oc`,
+			isCss ? 8 : 33,
+			4,
+			maximumChroma,
+		),
+		oklchHueSamples: parseInteger(
+			searchParams,
+			`oh`,
+			isCss ? 12 : 24,
+			4,
+			maximumHue,
+		),
+		oklchLightnessSamples: parseInteger(
+			searchParams,
+			`ol`,
+			isCss ? 16 : 49,
+			4,
+			maximumLightness,
+		),
+		target: target,
+	};
+}
 function parseGeneratePageState(
 	searchParams: SearchParamsReader,
 ): GeneratePageState {
@@ -282,6 +359,7 @@ export type {
 	ConvertPageState,
 	CylinderPageState,
 	GeneratePageState,
+	GeneratorPageState,
 	PalettePageState,
 };
 export {
@@ -292,6 +370,7 @@ export {
 	parseConvertPageState,
 	parseCylinderPageState,
 	parseGeneratePageState,
+	parseGeneratorPageState,
 	parseNumber,
 	parsePalettePageState,
 };
