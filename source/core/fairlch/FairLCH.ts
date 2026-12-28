@@ -903,6 +903,11 @@ function rgbaToCss(color: types_.RgbColor, alpha: number): string {
 function fairLCHToCss(color: types_.FairLCHColor): string {
 	return rgbToCss(fairLCHToRgb(color));
 }
+function rgbToOklch(color: types_.RgbColor): types_.OklchColor {
+	const converted = toOklch({b: color.b, g: color.g, mode: `rgb`, r: color.r});
+	const hue = Number.isFinite(converted.h) ? converted.h : 0;
+	return createOklch(clamp(converted.l, 0, 1), converted.c, hue);
+}
 function rgbToHex(color: types_.RgbColor): string {
 	const channel = (value: number): string => {
 		return Math.round(clamp(value, 0, 1) * 255)
@@ -996,6 +1001,7 @@ export {
 	rgbaToCss,
 	rgbToCss,
 	rgbToHex,
+	rgbToOklch,
 	tryConvertFairLCHToCuloriColor,
 	wrapDegrees,
 	wrapRadians,

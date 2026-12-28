@@ -80,6 +80,11 @@
 	function formatHue(hueDegrees: number): string {
 		return `${Math.round(hueDegrees).toString(10)}°`;
 	}
+	function formatDistance(distance: null | number | undefined): string {
+		return distance === null || distance === undefined ?
+				`—`
+			:	distance.toFixed(1);
+	}
 </script>
 
 <svelte:head>
@@ -92,9 +97,10 @@
 <h1>Palette generator</h1>
 <p class="intro">
 	Generate evenly spaced hues, lightness levels and chroma levels. Each table
-	shows lightness rows against chroma columns; distance rows show the CIEDE2000
-	gray-step distance between adjacent lightness levels. The CSS textarea
-	contains custom properties for the whole palette.
+	shows lightness rows against chroma columns; numbers between cells show the
+	CIEDE2000 difference between every pair of neighboring colors, vertically and
+	horizontally. The CSS textarea contains custom properties for the whole
+	palette.
 </p>
 
 <form
@@ -203,6 +209,12 @@
 								<th
 									class="palette-header"
 									scope="col">{chroma.toFixed(2)}</th>
+								{#if chromaIndex < palette.chromas.length - 1}
+									<th
+										class="palette-header distance-header"
+										scope="col"
+										title="CIEDE2000 between adjacent chroma columns">ΔE</th>
+								{/if}
 							{/each}
 						</tr>
 					</thead>
@@ -225,21 +237,40 @@
 												width="1" />
 										</svg>
 									</td>
+									{#if chromaIndex < palette.chromas.length - 1}
+										<td
+											class="distance-cell horizontal-distance-cell"
+											title="CIEDE2000 between adjacent chroma columns">
+											{formatDistance(
+												section.horizontalDistances[lightnessIndex]?.[
+													chromaIndex
+												],
+											)}
+										</td>
+									{/if}
 								{/each}
 							</tr>
 							{#if lightnessIndex < section.rows.length - 1}
 								<tr class="distance-row">
-									<td
-										aria-hidden="true"
-										class="distance-cell"></td>
+									<th
+										class="palette-header distance-header"
+										scope="row"
+										title="CIEDE2000 between adjacent lightness rows">ΔE</th>
 									{#each palette.chromas as chroma, chromaIndex (chromaIndex)}
-										<td class="distance-cell">
-											{chromaIndex === 0 ?
-												(
-													palette.grayscaleDistances[lightnessIndex] ?? 0
-												).toFixed(1)
-											:	``}
+										<td
+											class="distance-cell"
+											title="CIEDE2000 between adjacent lightness rows">
+											{formatDistance(
+												section.verticalDistances[lightnessIndex]?.[
+													chromaIndex
+												],
+											)}
 										</td>
+										{#if chromaIndex < palette.chromas.length - 1}
+											<td
+												aria-hidden="true"
+												class="distance-cell"></td>
+										{/if}
 									{/each}
 								</tr>
 							{/if}
@@ -372,10 +403,23 @@
 			height: 24px;
 			width: 24px;
 		}
-		.distance-row .distance-cell {
+		.distance-header {
+			font-size: 0.5rem;
+			width: 22px;
+		}
+		.distance-cell {
 			border: none;
-			color: rgb(255 255 255 / 0.45);
-			font-size: 0.58rem;
+			color: rgb(255 255 255 / 0.55);
+			font-size: 0.52rem;
+			height: 12px;
+			padding: 0 2px;
+			text-align: center;
+			white-space: nowrap;
+		}
+		.horizontal-distance-cell {
+			width: 26px;
+		}
+		.distance-row .distance-cell {
 			height: 12px;
 		}
 	}

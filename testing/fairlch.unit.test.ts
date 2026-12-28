@@ -321,5 +321,10 @@ describe(`FairLCH pages data`, (): void => {
 		expect(palette.sections).toHaveLength(2);
 		expect(palette.grayscaleDistances).toHaveLength(3);
 		expect(palette.cssVariables).toContain(`--h0-l0-c0:`);
+		const section = palette.sections[0];
+		expect(section?.horizontalDistances).toHaveLength(4);
+		expect(section?.horizontalDistances[0]).toHaveLength(2);
+		expect(section?.verticalDistances).toHaveLength(3);
+		expect(section?.verticalDistances[0]).toHaveLength(3);
 	});
 });

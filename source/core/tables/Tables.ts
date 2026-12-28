@@ -15,10 +15,16 @@ interface PaletteRow {
 	readonly cells: readonly (null | string)[];
 	readonly lightness: number;
 }
+interface PaletteCell {
+	readonly css: string;
+	readonly oklch: types_.OklchColor;
+}
 interface PaletteSection {
+	readonly horizontalDistances: readonly (readonly (null | number)[])[];
 	readonly hueDegrees: number;
 	readonly hueRadians: number;
 	readonly rows: readonly PaletteRow[];
+	readonly verticalDistances: readonly (readonly (null | number)[])[];
 }
 interface PaletteResult {
 	readonly chromas: readonly number[];
@@ -48,17 +54,39 @@ function computeEvenlySpacedHues(
 	}
 	return hues;
 }
+function sampleCell(
+	mode: types_.ColorModelId,
+	lightness: number,
+	hueRadians: number,
+	chroma: number,
+): null | PaletteCell {
+	const rgb = models_.sampleColorRgb(mode, lightness, hueRadians, chroma);
+	if (rgb === null) {
+		return null;
+	}
+	return {css: fairlch_.rgbToCss(rgb), oklch: fairlch_.rgbToOklch(rgb)};
+}
 function cellCss(
 	mode: types_.ColorModelId,
 	lightness: number,
 	hueRadians: number,
 	chroma: number,
 ): null | string {
-	const rgb = models_.sampleColorRgb(mode, lightness, hueRadians, chroma);
-	if (rgb === null) {
+	return sampleCell(mode, lightness, hueRadians, chroma)?.css ?? null;
+}
+function neighborDistance(
+	left: null | PaletteCell | undefined,
+	right: null | PaletteCell | undefined,
+): null | number {
+	if (
+		left === null
+		|| left === undefined
+		|| right === null
+		|| right === undefined
+	) {
 		return null;
 	}
-	return fairlch_.rgbToCss(rgb);
+	return fairlch_.ciede2000Distance(left.oklch, right.oklch);
 }
 function createComparisonGrid(state: params_.ComparePageState): ComparisonGrid {
 	const lightnesses = computeEvenlySpacedValues(state.lightnessSteps);
@@ -131,17 +159,67 @@ function createPalette(state: params_.PalettePageState): PaletteResult {
 		}
 	}
 	const sections: PaletteSection[] = hues.map((hueRadians): PaletteSection => {
-		const rows: PaletteRow[] = lightnesses.map((lightness): PaletteRow => {
-			const cells = chromas.map((chroma): null | string => {
-				const css = cellCss(state.model, lightness, hueRadians, chroma);
-				return css;
+		const sampledRows: readonly (readonly (null | PaletteCell)[])[] =
+			lightnesses.map((lightness): readonly (null | PaletteCell)[] => {
+				return chromas.map((chroma): null | PaletteCell => {
+					return sampleCell(state.model, lightness, hueRadians, chroma);
+				});
 			});
-			return {cells: cells, lightness: lightness};
-		});
+		const rows: PaletteRow[] = sampledRows.map(
+			(sampledRow, rowIndex): PaletteRow => {
+				const lightness = lightnesses[rowIndex] ?? 0;
+				return {
+					cells: sampledRow.map((cell): null | string => {
+						return cell?.css ?? null;
+					}),
+					lightness: lightness,
+				};
+			},
+		);
+		const horizontalDistances = sampledRows.map(
+			(sampledRow): readonly (null | number)[] => {
+				const distances: (null | number)[] = [];
+				for (
+					let chromaIndex = 0;
+					chromaIndex < sampledRow.length - 1;
+					chromaIndex = chromaIndex + 1
+				) {
+					distances.push(
+						neighborDistance(
+							sampledRow[chromaIndex],
+							sampledRow[chromaIndex + 1],
+						),
+					);
+				}
+				return distances;
+			},
+		);
+		const verticalDistances: (readonly (null | number)[])[] = [];
+		for (
+			let lightnessIndex = 0;
+			lightnessIndex < sampledRows.length - 1;
+			lightnessIndex = lightnessIndex + 1
+		) {
+			const currentRow = sampledRows[lightnessIndex];
+			const nextRow = sampledRows[lightnessIndex + 1];
+			if (currentRow === undefined || nextRow === undefined) {
+				continue;
+			}
+			verticalDistances.push(
+				chromas.map((_chroma, chromaIndex): null | number => {
+					return neighborDistance(
+						currentRow[chromaIndex],
+						nextRow[chromaIndex],
+					);
+				}),
+			);
+		}
 		return {
+			horizontalDistances: horizontalDistances,
 			hueDegrees: (hueRadians * 180) / Math.PI,
 			hueRadians: hueRadians,
 			rows: rows,
+			verticalDistances: verticalDistances,
 		};
 	});
 	for (let hueIndex = 0; hueIndex < sections.length; hueIndex = hueIndex + 1) {
