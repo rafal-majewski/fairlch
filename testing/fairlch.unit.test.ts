@@ -11,7 +11,6 @@ describe(`FairLCH core`, (): void => {
 			core.fairlch_.createOklch(0.5, 0.1, 50),
 		);
 		expect(converted.lightness).toBeCloseTo(0.3979037813288782, 10);
-		expect(converted.chroma).toBeCloseTo(0.9134250306417625, 10);
 		expect(converted.hue).toBeCloseTo(1.016889306896318, 10);
 	});
 	it(`supports chroma above 1 up to the gamut boundary`, (): void => {
@@ -64,6 +63,43 @@ describe(`FairLCH core`, (): void => {
 		expect(
 			core.models_.getModelMaxWebChroma(`fairlch`, 0.5, 0),
 		).toBeGreaterThanOrEqual(1);
+	});
+	it(`measures chroma as the CIEDE2000 arc length from gray`, (): void => {
+		const converted = core.fairlch_.convertCuloriColorToFairLCH(
+			core.fairlch_.createOklch(0.5, 0.1, 50),
+		);
+		expect(converted.chroma).toBeCloseTo(0.8699, 4);
+	});
+	it(`makes equal chroma steps equally different`, (): void => {
+		for (const precise of [true, false]) {
+			for (const lightness of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+				for (const hueDegrees of [0, 60, 120, 180, 240, 300]) {
+					const colors = [0, 0.25, 0.5, 0.75, 1].map((chroma) => {
+						const color = core.fairlch_.convertFairLCHToOklchWithTables(
+							core.fairlch_.createFairLCHColor(
+								lightness,
+								chroma,
+								(hueDegrees * Math.PI) / 180,
+							),
+							precise,
+						);
+						if (color === null) {
+							throw new Error(`Chroma ${chroma.toString(10)} is out of gamut`);
+						}
+						return color;
+					});
+					const distances = colors.slice(1).map((color, index) => {
+						return core.fairlch_.ciede2000Distance(
+							colors[index] ?? color,
+							color,
+						);
+					});
+					expect(Math.max(...distances) / Math.min(...distances)).toBeLessThan(
+						1.05,
+					);
+				}
+			}
+		}
 	});
 	it(`interpolates along the shortest hue arc`, (): void => {
 		const result = core.fairlch_.interpolateFairLCHColors(

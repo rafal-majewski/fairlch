@@ -22,13 +22,12 @@ const inferredChromaLimits = {fairChromaMax: 14, oklchChromaMax: 0.45} as const;
 interface FairToOklchContext {
 	readonly cMax: number;
 	readonly cMin: number;
-	readonly dMax: number;
-	readonly dMin: number;
+	readonly maxFairChroma: number;
 	readonly oklchHueDegrees: number;
 	readonly oklchLightness: number;
 }
 interface OklchToFairContext {
-	readonly dMin: number;
+	readonly arcLengthOfCMin: number;
 	readonly fairHueRadians: number;
 	readonly fairLightness: number;
 }
@@ -324,17 +323,6 @@ function highestChromaAt(lightness: number, hueDegrees: number): number {
 	}
 	return low;
 }
-function distanceFromGray(
-	lightness: number,
-	hueDegrees: number,
-	chroma: number,
-	gray: ReturnType<typeof fairlch_.createOklch>,
-): number {
-	return fairlch_.ciede2000Distance(
-		fairlch_.createOklch(lightness, chroma, hueDegrees),
-		gray,
-	);
-}
 function getFairToOklchContext(
 	fairHueRadians: number,
 	fairLightness: number,
@@ -345,24 +333,24 @@ function getFairToOklchContext(
 		oklchLightness > 1e-7 && oklchLightness < 1 - 1e-7 ?
 			minimaxChromaAt(oklchLightness)
 		:	0;
-	const gray = fairlch_.createOklch(oklchLightness, 0, oklchHueDegrees);
-	const dMin =
-		cMin > 0 ?
-			distanceFromGray(oklchLightness, oklchHueDegrees, cMin, gray)
-		:	0;
 	const cMax =
 		oklchLightness > 1e-7 && oklchLightness < 1 - 1e-7 ?
 			highestChromaAt(oklchLightness, oklchHueDegrees)
 		:	0;
-	const dMax =
-		cMax > 0 ?
-			distanceFromGray(oklchLightness, oklchHueDegrees, cMax, gray)
+	const maxFairChroma =
+		cMin > 0 && cMax > 0 ?
+			fairlch_.computeFairChromaFromCulori(
+				oklchLightness,
+				cMax,
+				oklchHueDegrees,
+				cMin,
+				false,
+			)
 		:	0;
 	return {
 		cMax: cMax,
 		cMin: cMin,
-		dMax: dMax,
-		dMin: dMin,
+		maxFairChroma: maxFairChroma,
 		oklchHueDegrees: oklchHueDegrees,
 		oklchLightness: oklchLightness,
 	};
@@ -375,61 +363,26 @@ function fairToOklchAtContext(
 	let oklchChroma = 0;
 	if (
 		fairChroma > 0
-		&& context.dMin > 1e-15
+		&& context.cMin > 0
 		&& context.oklchLightness > 1e-7
 		&& context.oklchLightness < 1 - 1e-7
 	) {
 		if (
 			fairChroma > maxSmoothChroma
-			&& context.dMax / context.dMin <= maxSmoothChroma
+			&& context.maxFairChroma <= maxSmoothChroma
 		) {
 			return [context.oklchHueDegrees, context.oklchLightness, context.cMax];
 		}
-		const gray = fairlch_.createOklch(
+		// Nodes just outside of the gamut continue the curve instead of being cut
+		// off at its edge, so that interpolation stays accurate up to the edge.
+		oklchChroma = fairlch_.findCuloriChromaForFairChroma(
 			context.oklchLightness,
-			0,
 			context.oklchHueDegrees,
+			fairChroma,
+			context.cMin,
+			1,
+			false,
 		);
-		const ratioAt = (chroma: number): number => {
-			return (
-				distanceFromGray(
-					context.oklchLightness,
-					context.oklchHueDegrees,
-					chroma,
-					gray,
-				) / context.dMin
-			);
-		};
-		if (fairChroma <= 1) {
-			let low = 0;
-			let high = context.cMin;
-			for (let iteration = 0; iteration < 22; iteration = iteration + 1) {
-				const middle = (low + high) / 2;
-				if (ratioAt(middle) < fairChroma) {
-					low = middle;
-				} else {
-					high = middle;
-				}
-			}
-			oklchChroma = (low + high) / 2;
-		} else {
-			let low = context.cMin;
-			let high = Math.max(context.cMin, context.cMin * fairChroma * 2);
-			let guard = 0;
-			while (ratioAt(high) < fairChroma && guard < 16) {
-				high = high * 2;
-				guard = guard + 1;
-			}
-			for (let iteration = 0; iteration < 22; iteration = iteration + 1) {
-				const middle = (low + high) / 2;
-				if (ratioAt(middle) < fairChroma) {
-					low = middle;
-				} else {
-					high = middle;
-				}
-			}
-			oklchChroma = (low + high) / 2;
-		}
 	}
 	return [context.oklchHueDegrees, context.oklchLightness, oklchChroma];
 }
@@ -451,13 +404,12 @@ function getOklchToFairContext(
 		oklchLightness > 1e-7 && oklchLightness < 1 - 1e-7 ?
 			minimaxChromaAt(oklchLightness)
 		:	0;
-	const gray = fairlch_.createOklch(oklchLightness, 0, oklchHueDegrees);
-	const dMin =
+	const arcLengthOfCMin =
 		cMin > 0 ?
-			distanceFromGray(oklchLightness, oklchHueDegrees, cMin, gray)
+			fairlch_.chromaArcLength(oklchLightness, cMin, oklchHueDegrees, false)
 		:	0;
 	return {
-		dMin: dMin,
+		arcLengthOfCMin: arcLengthOfCMin,
 		fairHueRadians: fairHueRadians,
 		fairLightness: fairLightness,
 	};
@@ -471,14 +423,17 @@ function oklchToFairAtContext(
 	let fairChroma = 0;
 	if (
 		oklchChroma > 0
-		&& context.dMin > 1e-15
+		&& context.arcLengthOfCMin > 0
 		&& oklchLightness > 1e-7
 		&& oklchLightness < 1 - 1e-7
 	) {
-		const gray = fairlch_.createOklch(oklchLightness, 0, oklchHueDegrees);
 		fairChroma =
-			distanceFromGray(oklchLightness, oklchHueDegrees, oklchChroma, gray)
-			/ context.dMin;
+			fairlch_.chromaArcLength(
+				oklchLightness,
+				oklchChroma,
+				oklchHueDegrees,
+				false,
+			) / context.arcLengthOfCMin;
 	}
 	return [context.fairHueRadians, context.fairLightness, fairChroma];
 }
@@ -516,10 +471,9 @@ function getFairToOklchCache(
 			if (hueIndex === 0) {
 				lightnessValues[lightnessIndex] = context.oklchLightness;
 			}
-			const maxFairChroma =
-				context.dMin > 1e-15 ? context.dMax / context.dMin : 0;
 			const smoothLimit =
-				maxFairChroma + inferredChromaLimits.fairChromaMax / (chromaCount - 1);
+				context.maxFairChroma
+				+ inferredChromaLimits.fairChromaMax / (chromaCount - 1);
 			for (
 				let chromaIndex = 0;
 				chromaIndex < chromaCount;
