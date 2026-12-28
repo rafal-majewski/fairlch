@@ -1,0 +1,56 @@
+name: "Deploy to GitHub Pages"
+"on":
+  workflow_dispatch:
+permissions:
+  contents: "read"
+  id-token: "write"
+  pages: "write"
+concurrency:
+  cancel-in-progress: false
+  group: "pages"
+env:
+  NODE_JS__VERSION: "26.9.0"
+jobs:
+  build:
+    name: "Build static site"
+    runs-on: "ubuntu-latest"
+    steps:
+      - name: "Checkout the repository"
+        uses: "actions/checkout@v6.0.2"
+      - name: "Setup Node.js"
+        uses: "actions/setup-node@v6.3.0"
+        with:
+          cache: "npm"
+          node-version: "${{env.NODE_JS__VERSION}}"
+      - id: "pages"
+        name: "Configure GitHub Pages"
+        uses: "actions/configure-pages@v5"
+        with:
+          enablement: true
+      - name: "Install the dependencies"
+        run: |
+          npm ci --registry=https://registry.npmjs.org --//registry.npmjs.org/:_authToken=${{secrets.NPM__REGISTRY__ACCESS_TOKEN}}
+      - env:
+          ADAPTER__NAME: "static"
+          ADAPTER__SHOULD_BE_USED: "yes"
+          HOSTING__BASE_PATH: "${{steps.pages.outputs.base_path}}"
+          MODE_OF_OPERATION: "static"
+          NODE_OPTIONS: "--import=@native-typescript/loader-of-typescript-for-node-js/entrypoint"
+        name: "Build the static site"
+        run: |
+          npm run build
+      - name: "Upload the Pages artifact"
+        uses: "actions/upload-pages-artifact@v3"
+        with:
+          path: "build"
+  deploy:
+    environment:
+      name: "github-pages"
+      url: "${{steps.deployment.outputs.page_url}}"
+    name: "Deploy to GitHub Pages"
+    needs: ["build"]
+    runs-on: "ubuntu-latest"
+    steps:
+      - id: "deployment"
+        name: "Deploy to GitHub Pages"
+        uses: "actions/deploy-pages@v4"
