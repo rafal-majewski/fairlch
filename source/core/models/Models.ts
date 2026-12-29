@@ -11,7 +11,7 @@ const converterToOklch = culori.converter(`oklch`);
 const hslHueOffset = -converterToOklch({h: 0, l: 0.5, mode: `hsl`, s: 1}).h;
 const colorModels: readonly ColorModelInfo[] = [
 	{
-		description: `Perceptual FairLCH model with exact lightness and hue integration. Chroma 1 is the minimum across hues of the gamut maximum at the given lightness; values above 1 extend into wider hues up to the gamut boundary.`,
+		description: `Perceptual FairLCH model with exact lightness and hue integration. Chroma is normalized to the minimum arc length to the minimax chroma across hues, so 1 is safe for every hue at the given lightness; values above 1 may not fit every hue.`,
 		id: `fairlch`,
 		label: `FairLCH · exact`,
 		legacyName: `webcolor`,

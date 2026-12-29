@@ -188,10 +188,10 @@
 <h1>Convert &amp; interpolate</h1>
 <p class="intro">
 	FairLCH values are <code>lightness</code> 0–1, <code>chroma</code> (0 is gray;
-	1 is the safe minimax bound; values above 1 are valid where the gamut allows)
-	and <code>hue</code> in degrees. Gamut membership is checked against sRGB, Display-P3
-	and Rec.2020. Swatch conversions use the fast lookup tables; exact formulas are
-	available on the server and in tests.
+	1 is safe for every hue at that lightness; values above 1 may not fit every
+	hue) and <code>hue</code> in degrees. Gamut membership is checked against sRGB,
+	Display-P3 and Rec.2020. Swatch conversions use the fast lookup tables; exact formulas
+	are available on the server and in tests.
 </p>
 
 <div class="layout">

@@ -68,7 +68,7 @@ describe(`FairLCH core`, (): void => {
 		const converted = core.fairlch_.convertCuloriColorToFairLCH(
 			core.fairlch_.createOklch(0.5, 0.1, 50),
 		);
-		expect(converted.chroma).toBeCloseTo(0.8699, 4);
+		expect(converted.chroma).toBeCloseTo(1.2014, 4);
 	});
 	it(`makes equal chroma steps equally different`, (): void => {
 		for (const precise of [true, false]) {
@@ -99,6 +99,35 @@ describe(`FairLCH core`, (): void => {
 					);
 				}
 			}
+		}
+	});
+	it(`keeps horizontal chroma steps uniform across hues`, (): void => {
+		for (const lightness of [0.25, 0.5, 0.75]) {
+			const firstSteps: number[] = [];
+			for (const hueDegrees of [0, 60, 120, 180, 240, 300]) {
+				const colors = [0, 0.25, 0.5, 0.75, 1].map((chroma) => {
+					const color = core.fairlch_.convertFairLCHToOklchWithTables(
+						core.fairlch_.createFairLCHColor(
+							lightness,
+							chroma,
+							(hueDegrees * Math.PI) / 180,
+						),
+						true,
+					);
+					if (color === null) {
+						throw new Error(`Chroma ${chroma.toString(10)} is out of gamut`);
+					}
+					return color;
+				});
+				const steps = colors.slice(1).map((color, index) => {
+					return core.fairlch_.ciede2000Distance(colors[index] ?? color, color);
+				});
+				expect(Math.max(...steps) / Math.min(...steps)).toBeLessThan(1.03);
+				firstSteps.push(steps[0] ?? 0);
+			}
+			expect(Math.max(...firstSteps) / Math.min(...firstSteps)).toBeLessThan(
+				1.03,
+			);
 		}
 	});
 	it(`interpolates along the shortest hue arc`, (): void => {
@@ -191,7 +220,7 @@ describe(`FairLCH geometry and renderers`, (): void => {
 describe(`Standalone generator`, (): void => {
 	it(`infers chroma limits and parses generator parameters`, (): void => {
 		expect(core.standalone_.inferredChromaLimits).toEqual({
-			fairChromaMax: 14,
+			fairChromaMax: 5,
 			oklchChromaMax: 0.45,
 		});
 		const state = core.params_.parseGeneratePageState(
@@ -228,7 +257,8 @@ describe(`Standalone generator`, (): void => {
 		const js = core.standalone_.generateStandaloneCode(options);
 		expect(js).toContain(`export function oklchToFairLCH(oklch) {`);
 		expect(js).toContain(`export function fairLCHToOklch(fairlch) {`);
-		expect(js).toContain(`const FAIR_CHROMA_MAX = 14;`);
+		expect(js).toContain(`const FAIR_CHROMA_MAX = 5;`);
+		expect(js).toContain(`const FAIR_HUE_COUNT = 24;`);
 		expect(js).toContain(`const OKLCH_CHROMA_MAX = 0.45;`);
 		expect(js).toContain(`const FAIR_TO_OKLCH_HUE = [`);
 		expect(js).toContain(`const FAIR_TO_OKLCH_LIGHTNESS = [`);
@@ -327,6 +357,11 @@ describe(`FairLCH pages data`, (): void => {
 		expect(section?.verticalDistances).toHaveLength(3);
 		expect(section?.verticalDistances[0]).toHaveLength(3);
 		expect(section?.referenceHueDistance).toBeGreaterThan(0);
+		expect(palette.unsafeChromas).toEqual([1.5, 2]);
+		expect(section?.rows[0]?.unsafeCells).toHaveLength(2);
+		expect(section?.crossHorizontalDistances).toHaveLength(4);
+		expect(section?.unsafeHorizontalDistances[0]).toHaveLength(1);
+		expect(section?.unsafeVerticalDistances[0]).toHaveLength(2);
 	});
 	it(`generates CSS and formula generator targets`, async (): Promise<void> => {
 		const defaults = core.params_.parseGeneratorPageState(
@@ -347,7 +382,8 @@ describe(`FairLCH pages data`, (): void => {
 			method: `formula`,
 		});
 		expect(formulaCss).toContain(`@function --fairlch(`);
-		expect(formulaCss).toContain(`@function --flch-secant(`);
+		expect(formulaCss).toContain(`@function --flch-chroma-arc(`);
+		expect(formulaCss).toContain(`@function --flch-ciede(`);
 		const formulaJs = core.standalone_.generateGeneratorCode({
 			...defaults,
 			method: `formula`,

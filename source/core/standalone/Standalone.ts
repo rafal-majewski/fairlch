@@ -16,10 +16,7 @@ const fullHueRingArcLength = fairlch_.hueArcLength(
 	referenceHueRing.chroma,
 	2 * Math.PI,
 );
-// Inferred from the model's gamut boundary. FairLCH chroma exceeds 1 and is
-// unbounded mathematically at the poles; the model clamps lightness within
-// 1e-7 of black/white, which bounds its usable chroma range at 14.
-const inferredChromaLimits = {fairChromaMax: 14, oklchChromaMax: 0.45} as const;
+const inferredChromaLimits = {fairChromaMax: 5, oklchChromaMax: 0.45} as const;
 interface FairToOklchContext {
 	readonly cMax: number;
 	readonly cMin: number;
@@ -28,7 +25,6 @@ interface FairToOklchContext {
 	readonly oklchLightness: number;
 }
 interface OklchToFairContext {
-	readonly arcLengthOfCMin: number;
 	readonly fairHueRadians: number;
 	readonly fairLightness: number;
 }
@@ -344,7 +340,6 @@ function getFairToOklchContext(
 				oklchLightness,
 				cMax,
 				oklchHueDegrees,
-				cMin,
 				false,
 			)
 		:	0;
@@ -401,19 +396,7 @@ function getOklchToFairContext(
 		* 2
 		* Math.PI;
 	const fairLightness = fairlch_.computeFairLightness(oklchLightness);
-	const cMin =
-		oklchLightness > 1e-7 && oklchLightness < 1 - 1e-7 ?
-			minimaxChromaAt(oklchLightness)
-		:	0;
-	const arcLengthOfCMin =
-		cMin > 0 ?
-			fairlch_.chromaArcLength(oklchLightness, cMin, oklchHueDegrees, false)
-		:	0;
-	return {
-		arcLengthOfCMin: arcLengthOfCMin,
-		fairHueRadians: fairHueRadians,
-		fairLightness: fairLightness,
-	};
+	return {fairHueRadians: fairHueRadians, fairLightness: fairLightness};
 }
 function oklchToFairAtContext(
 	context: OklchToFairContext,
@@ -422,19 +405,17 @@ function oklchToFairAtContext(
 	oklchChroma: number,
 ): readonly [number, number, number] {
 	let fairChroma = 0;
-	if (
-		oklchChroma > 0
-		&& context.arcLengthOfCMin > 0
-		&& oklchLightness > 1e-7
-		&& oklchLightness < 1 - 1e-7
-	) {
-		fairChroma =
-			fairlch_.chromaArcLength(
-				oklchLightness,
-				oklchChroma,
-				oklchHueDegrees,
-				false,
-			) / context.arcLengthOfCMin;
+	if (oklchChroma > 0 && oklchLightness > 1e-7 && oklchLightness < 1 - 1e-7) {
+		const minimaxArc = fairlch_.minimaxArcLength(oklchLightness, false);
+		if (minimaxArc > 0) {
+			fairChroma =
+				fairlch_.chromaArcLength(
+					oklchLightness,
+					oklchChroma,
+					oklchHueDegrees,
+					false,
+				) / minimaxArc;
+		}
 	}
 	return [context.fairHueRadians, context.fairLightness, fairChroma];
 }
@@ -911,21 +892,104 @@ function hueInside(lightness/*?: number*/, p/*?: number*/, q/*?: number*/, r/*?:
 	);
 	return Math.sign(0.00000002 + Math.max(rec2020, p3));
 }
-function chromaDistance(lightness/*?: number*/, p/*?: number*/, q/*?: number*/, r/*?: number*/, l0/*?: number*/, chroma/*?: number*/)/*?: number*/ {
+const CHROMA_QUADRATURE = [
+	[0.009219682877, 0.023587668193],
+	[0.047941371815, 0.053469662998],
+	[0.115048662903, 0.080039164272],
+	[0.206341022857, 0.101583713362],
+	[0.316084250501, 0.116746268269],
+	[0.437383295744, 0.124573522907],
+	[0.562616704256, 0.124573522907],
+	[0.683915749499, 0.116746268269],
+	[0.793658977143, 0.101583713362],
+	[0.884951337097, 0.080039164272],
+	[0.952058628185, 0.053469662998],
+	[0.990780317123, 0.023587668193],
+];
+const MINIMAX_ARC_TABLE = [0,0.00072,0.00576,0.01945,0.04608,0.09074,0.15753,0.24913,0.37032,0.52748,0.72272,0.9556,1.23163,1.55333,1.9228,2.34842,2.82616,3.34838,3.92195,4.55644,5.24263,5.96776,6.74001,7.57019,8.4443,9.34532,10.2831,11.22555,12.11133,12.90611,13.24966,13.56778,13.88004,14.20462,14.52243,14.81572,15.10249,15.3992,15.68778,15.95183,16.20772,16.45524,16.69442,16.93943,17.17594,17.39182,17.6016,17.81792,18.02865,18.2232,18.41401,18.61216,18.80681,18.98821,19.16725,19.34413,19.51904,19.70142,19.88173,20.05118,20.21912,20.39429,20.5678,20.73138,20.89369,21.06289,21.23065,21.38915,21.54652,21.70275,21.85788,22.01939,22.17961,22.33127,22.48186,22.6385,22.79391,22.94119,23.08746,23.23952,23.39043,23.53358,23.67577,23.817,23.95727,24.10298,24.24762,24.38497,24.52141,24.66307,24.80372,24.5989,24.38107,24.15537,23.91398,23.65554,23.37879,23.0826,22.76586,22.43714,22.08689,21.71419,21.31811,20.89767,20.45185,19.99268,19.50723,18.99429,18.45253,17.89658,17.31044,16.67476,16.00389,15.3356,14.63278,13.87221,13.07186,12.25378,11.39401,10.48989,9.53821,8.56457,7.53816,6.45394,5.30591,4.08691,2.78837,1.44221,0];
+function labFromOklch(lightness/*?: number*/, p/*?: number*/, q/*?: number*/, r/*?: number*/, chroma/*?: number*/) {
 	const u = (lightness + p * chroma) ** 3;
 	const v = (lightness + q * chroma) ** 3;
 	const w = (lightness + r * chroma) ** 3;
 	const fx = labF((1.226879876 * u - 0.557814994 * v + 0.281391046 * w) / 0.950455927);
 	const fy = labF(-0.040575745 * u + 1.112286803 * v - 0.071711058 * w);
 	const fz = labF((-0.076372937 * u - 0.421493332 * v + 1.58692402 * w) / 1.089057751);
-	const a = 500 * (fx - fy);
-	const b = 200 * (fy - fz);
-	const s = 116 * fy - 16;
-	const k = (Math.hypot(a, b) / 50) ** 7;
-	const m = ((s + l0) / 2 - 50) ** 2;
-	const cp = Math.hypot(a * (1.5 - 0.5 * Math.sqrt(k / (k + 1))), b);
-	const dl = (s - l0) / (1 + 0.015 * m / Math.sqrt(20 + m));
-	return Math.hypot(dl, cp / (1 + 0.0225 * cp));
+	return {
+		a: 500 * (fx - fy),
+		b: 200 * (fy - fz),
+		l: 116 * fy - 16,
+	};
+}
+function ciede2000(left/*?: {a: number, b: number, l: number}*/, right/*?: {a: number, b: number, l: number}*/)/*?: number*/ {
+	const c1 = Math.hypot(left.a, left.b);
+	const c2 = Math.hypot(right.a, right.b);
+	const cBar = (c1 + c2) / 2;
+	const cBar7 = cBar ** 7;
+	const g = 0.5 * (1 - Math.sqrt(cBar7 / (cBar7 + 6103515625)));
+	const a1p = (1 + g) * left.a;
+	const a2p = (1 + g) * right.a;
+	const c1p = Math.hypot(a1p, left.b);
+	const c2p = Math.hypot(a2p, right.b);
+	const h1p = c1p === 0 ? 0 : wrap(Math.atan2(left.b, a1p) * 180 / Math.PI, 360);
+	const h2p = c2p === 0 ? 0 : wrap(Math.atan2(right.b, a2p) * 180 / Math.PI, 360);
+	const dL = right.l - left.l;
+	const dC = c2p - c1p;
+	let dh = 0;
+	if (c1p !== 0 && c2p !== 0) {
+		dh = h2p - h1p;
+		if (dh > 180) {
+			dh -= 360;
+		} else if (dh < -180) {
+			dh += 360;
+		}
+	}
+	const dH = 2 * Math.sqrt(c1p * c2p) * Math.sin(dh * Math.PI / 360);
+	const lBar = (left.l + right.l) / 2;
+	const cBarP = (c1p + c2p) / 2;
+	let hBar = h1p + h2p;
+	if (c1p !== 0 && c2p !== 0) {
+		if (Math.abs(h1p - h2p) <= 180) {
+			hBar = (h1p + h2p) / 2;
+		} else if (h1p + h2p < 360) {
+			hBar = (h1p + h2p + 360) / 2;
+		} else {
+			hBar = (h1p + h2p - 360) / 2;
+		}
+	}
+	const t = 1 - 0.17 * Math.cos((hBar - 30) * Math.PI / 180) + 0.24 * Math.cos(2 * hBar * Math.PI / 180) + 0.32 * Math.cos((3 * hBar + 6) * Math.PI / 180) - 0.20 * Math.cos((4 * hBar - 63) * Math.PI / 180);
+	const dTheta = 30 * Math.exp(-(((hBar - 275) / 25) ** 2));
+	const rC = 2 * Math.sqrt(cBarP ** 7 / (cBarP ** 7 + 6103515625));
+	const sL = 1 + 0.015 * (lBar - 50) ** 2 / Math.sqrt(20 + (lBar - 50) ** 2);
+	const sC = 1 + 0.045 * cBarP;
+	const sH = 1 + 0.015 * cBarP * t;
+	const rT = -Math.sin(2 * dTheta * Math.PI / 180) * rC;
+	return Math.sqrt(
+		(dL / sL) ** 2
+		+ (dC / sC) ** 2
+		+ (dH / sH) ** 2
+		+ rT * (dC / sC) * (dH / sH),
+	);
+}
+function chromaSpeed(lightness/*?: number*/, p/*?: number*/, q/*?: number*/, r/*?: number*/, chroma/*?: number*/)/*?: number*/ {
+	const delta = Math.max(chroma * 0.01, 0.000001);
+	const before = labFromOklch(lightness, p, q, r, chroma - delta);
+	const after = labFromOklch(lightness, p, q, r, chroma + delta);
+	return ciede2000(before, after) / (2 * delta);
+}
+function chromaArcLength(lightness/*?: number*/, p/*?: number*/, q/*?: number*/, r/*?: number*/, to/*?: number*/)/*?: number*/ {
+	let sum = 0;
+	for (const [position, weight] of CHROMA_QUADRATURE) {
+		sum += weight * chromaSpeed(lightness, p, q, r, to * position);
+	}
+	return to * sum;
+}
+function minimaxArcAt(lightness/*?: number*/)/*?: number*/ {
+	const position = clamp(lightness, 0, 1) * (MINIMAX_ARC_TABLE.length - 1);
+	const index0 = Math.min(MINIMAX_ARC_TABLE.length - 2, Math.floor(position));
+	const fraction = position - index0;
+	const first = MINIMAX_ARC_TABLE[index0] ?? 0;
+	const second = MINIMAX_ARC_TABLE[index0 + 1] ?? 0;
+	return first + (second - first) * fraction;
 }
 function oklchChromaFromFair(oklchLightness/*?: number*/, oklchHueDegrees/*?: number*/, fairChroma/*?: number*/)/*?: number*/ {
 	const hueRadians = oklchHueDegrees * Math.PI / 180;
@@ -948,28 +1012,15 @@ function oklchChromaFromFair(oklchLightness/*?: number*/, oklchHueDegrees/*?: nu
 		0.000001,
 		edge,
 	);
-	const l0 = 116 * labF(oklchLightness ** 3) - 16;
 	const scaledChroma = Math.max(fairChroma, 0.02);
-	const oneDistance = chromaDistance(oklchLightness, p, q, r, l0, oneChroma);
-	const target = Math.max(0.000001, scaledChroma * oneDistance);
-	const errorAt = (chroma/*?: number*/)/*?: number*/ => {
-		return Math.log(Math.max(chromaDistance(oklchLightness, p, q, r, l0, chroma), 0.000001) / target);
-	};
-	const secant = (x0/*?: number*/, e0/*?: number*/, x1/*?: number*/, e1/*?: number*/)/*?: number*/ => {
-		const slope = clamp((e1 - e0) / (Math.log(x1 / x0) + 0.000000001), 0.1, 3);
-		return clamp(x1 * Math.exp(-e1 / slope), 0.000001, edge);
-	};
-	let x0 = oneChroma;
-	let e0 = -Math.log(scaledChroma);
-	let x1 = clamp(oneChroma * scaledChroma, 0.000001, edge);
+	const target = Math.max(0.000001, scaledChroma * minimaxArcAt(oklchLightness));
+	let x = clamp(oneChroma * scaledChroma, 0.000001, edge);
 	for (let iteration = 0; iteration < 4; iteration += 1) {
-		const e1 = errorAt(x1);
-		const next = secant(x0, e0, x1, e1);
-		x0 = x1;
-		e0 = e1;
-		x1 = next;
+		const arc = chromaArcLength(oklchLightness, p, q, r, x);
+		const speed = Math.max(chromaSpeed(oklchLightness, p, q, r, x), 0.000001);
+		x = clamp(x - (arc - target) / speed, 0.000001, edge);
 	}
-	return x1 * Math.min(1, Math.max(fairChroma, 0) / 0.02);
+	return x * Math.min(1, Math.max(fairChroma, 0) / 0.02);
 }
 export function fairLCHToOklch(fairlch/*?: FairLCHColor*/)/*?: OklchColor*/ {
 	const lightness = fairLightnessToOklch(fairlch.l);

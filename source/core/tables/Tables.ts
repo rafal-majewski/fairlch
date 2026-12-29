@@ -14,17 +14,21 @@ interface ComparisonGrid {
 interface PaletteRow {
 	readonly cells: readonly (null | string)[];
 	readonly lightness: number;
+	readonly unsafeCells: readonly (null | string)[];
 }
 interface PaletteCell {
 	readonly css: string;
 	readonly oklch: types_.OklchColor;
 }
 interface PaletteSection {
+	readonly crossHorizontalDistances: readonly (null | number)[];
 	readonly horizontalDistances: readonly (readonly (null | number)[])[];
 	readonly hueDegrees: number;
 	readonly hueRadians: number;
 	readonly referenceHueDistance: number;
 	readonly rows: readonly PaletteRow[];
+	readonly unsafeHorizontalDistances: readonly (readonly (null | number)[])[];
+	readonly unsafeVerticalDistances: readonly (readonly (null | number)[])[];
 	readonly verticalDistances: readonly (readonly (null | number)[])[];
 }
 interface PaletteResult {
@@ -33,6 +37,7 @@ interface PaletteResult {
 	readonly grayscaleDistances: readonly number[];
 	readonly lightnesses: readonly number[];
 	readonly sections: readonly PaletteSection[];
+	readonly unsafeChromas: readonly number[];
 }
 function computeEvenlySpacedValues(count: number): readonly number[] {
 	if (count <= 1) {
@@ -41,6 +46,18 @@ function computeEvenlySpacedValues(count: number): readonly number[] {
 	const values: number[] = [];
 	for (let index = 0; index < count; index = index + 1) {
 		values.push(index / (count - 1));
+	}
+	return values;
+}
+function computeUnsafeChromas(chromas: readonly number[]): readonly number[] {
+	if (chromas.length < 2) {
+		return [];
+	}
+	const step = 1 / (chromas.length - 1);
+	const count = chromas.length - 1;
+	const values: number[] = [];
+	for (let index = 1; index <= count; index = index + 1) {
+		values.push(1 + index * step);
 	}
 	return values;
 }
@@ -131,6 +148,7 @@ function grayscaleOklch(
 function createPalette(state: params_.PalettePageState): PaletteResult {
 	const lightnesses = computeEvenlySpacedValues(state.lightnessSteps);
 	const chromas = computeEvenlySpacedValues(state.chromaSteps);
+	const unsafeChromas = computeUnsafeChromas(chromas);
 	const hues = computeEvenlySpacedHues(state.hues, state.hueOffsetDegrees);
 	const grayscaleDistances: number[] = [];
 	for (let index = 0; index < lightnesses.length - 1; index = index + 1) {
@@ -170,17 +188,78 @@ function createPalette(state: params_.PalettePageState): PaletteResult {
 						return sampleCell(state.model, lightness, hueRadians, chroma);
 					});
 				});
+			const sampledUnsafeRows: readonly (readonly (null | PaletteCell)[])[] =
+				unsafeChromas.length === 0 ?
+					lightnesses.map((): readonly (null | PaletteCell)[] => {
+						return [];
+					})
+				:	lightnesses.map((lightness): readonly (null | PaletteCell)[] => {
+						return unsafeChromas.map((chroma): null | PaletteCell => {
+							return sampleCell(state.model, lightness, hueRadians, chroma);
+						});
+					});
 			const rows: PaletteRow[] = sampledRows.map(
 				(sampledRow, rowIndex): PaletteRow => {
 					const lightness = lightnesses[rowIndex] ?? 0;
+					const unsafeRow = sampledUnsafeRows[rowIndex] ?? [];
 					return {
 						cells: sampledRow.map((cell): null | string => {
 							return cell?.css ?? null;
 						}),
 						lightness: lightness,
+						unsafeCells: unsafeRow.map((cell): null | string => {
+							return cell?.css ?? null;
+						}),
 					};
 				},
 			);
+			const crossHorizontalDistances =
+				unsafeChromas.length === 0 ?
+					[]
+				:	sampledRows.map((sampledRow, rowIndex): null | number => {
+						return neighborDistance(
+							sampledRow[sampledRow.length - 1],
+							sampledUnsafeRows[rowIndex]?.[0],
+						);
+					});
+			const unsafeHorizontalDistances = sampledUnsafeRows.map(
+				(unsafeRow): readonly (null | number)[] => {
+					const distances: (null | number)[] = [];
+					for (
+						let chromaIndex = 0;
+						chromaIndex < unsafeRow.length - 1;
+						chromaIndex = chromaIndex + 1
+					) {
+						distances.push(
+							neighborDistance(
+								unsafeRow[chromaIndex],
+								unsafeRow[chromaIndex + 1],
+							),
+						);
+					}
+					return distances;
+				},
+			);
+			const unsafeVerticalDistances: (readonly (null | number)[])[] = [];
+			for (
+				let lightnessIndex = 0;
+				lightnessIndex < sampledUnsafeRows.length - 1;
+				lightnessIndex = lightnessIndex + 1
+			) {
+				const currentRow = sampledUnsafeRows[lightnessIndex];
+				const nextRow = sampledUnsafeRows[lightnessIndex + 1];
+				if (currentRow === undefined || nextRow === undefined) {
+					continue;
+				}
+				unsafeVerticalDistances.push(
+					unsafeChromas.map((_chroma, chromaIndex): null | number => {
+						return neighborDistance(
+							currentRow[chromaIndex],
+							nextRow[chromaIndex],
+						);
+					}),
+				);
+			}
 			const horizontalDistances = sampledRows.map(
 				(sampledRow): readonly (null | number)[] => {
 					const distances: (null | number)[] = [];
@@ -229,11 +308,14 @@ function createPalette(state: params_.PalettePageState): PaletteResult {
 					0
 				:	fairlch_.ciede2000Distance(currentRingColor, nextRingColor);
 			return {
+				crossHorizontalDistances: crossHorizontalDistances,
 				horizontalDistances: horizontalDistances,
 				hueDegrees: (hueRadians * 180) / Math.PI,
 				hueRadians: hueRadians,
 				referenceHueDistance: referenceHueDistance,
 				rows: rows,
+				unsafeHorizontalDistances: unsafeHorizontalDistances,
+				unsafeVerticalDistances: unsafeVerticalDistances,
 				verticalDistances: verticalDistances,
 			};
 		},
@@ -264,6 +346,19 @@ function createPalette(state: params_.PalettePageState): PaletteResult {
 					);
 				}
 			}
+			for (
+				let chromaIndex = 0;
+				chromaIndex < row.unsafeCells.length;
+				chromaIndex = chromaIndex + 1
+			) {
+				const css = row.unsafeCells[chromaIndex];
+				if (css !== null && css !== undefined) {
+					const combinedIndex = chromas.length + chromaIndex;
+					cssLines.push(
+						`\t--h${hueIndex.toString(10)}-l${lightnessIndex.toString(10)}-c${combinedIndex.toString(10)}: ${css};`,
+					);
+				}
+			}
 		}
 	}
 	cssLines.push(`}`);
@@ -273,6 +368,7 @@ function createPalette(state: params_.PalettePageState): PaletteResult {
 		grayscaleDistances: grayscaleDistances,
 		lightnesses: lightnesses,
 		sections: sections,
+		unsafeChromas: unsafeChromas,
 	};
 }
 export {

@@ -99,7 +99,9 @@
 	Generate evenly spaced hues, lightness levels and chroma levels. Each table
 	shows lightness rows against chroma columns; numbers between cells show the
 	CIEDE2000 difference between every pair of neighboring colors, vertically and
-	horizontally. Between hue tables, the CIEDE2000 difference between adjacent
+	horizontally. Columns up to chroma 1 are safe for every hue at that lightness;
+	after the divider, unsafe columns above 1 may be unavailable for some hues and
+	lightnesses. Between hue tables, the CIEDE2000 difference between adjacent
 	hues is shown on the FairLCH reference ring, wrapping around the hue circle.
 	The CSS textarea contains custom properties for the whole palette.
 </p>
@@ -217,6 +219,27 @@
 										title="CIEDE2000 between adjacent chroma columns">ΔE</th>
 								{/if}
 							{/each}
+							{#if palette.unsafeChromas.length > 0}
+								<th
+									class="palette-header distance-header chroma-divider"
+									scope="col"
+									title="CIEDE2000 across the safe / unsafe chroma boundary"
+									>ΔE</th>
+								{#each palette.unsafeChromas as chroma, chromaIndex (chromaIndex)}
+									<th
+										class="palette-header unsafe-header"
+										scope="col"
+										title="Unsafe chroma: may not exist for all hues and lightnesses"
+										>{chroma.toFixed(2)}</th>
+									{#if chromaIndex < palette.unsafeChromas.length - 1}
+										<th
+											class="palette-header distance-header"
+											scope="col"
+											title="CIEDE2000 between adjacent unsafe chroma columns"
+											>ΔE</th>
+									{/if}
+								{/each}
+							{/if}
 						</tr>
 					</thead>
 					<tbody>
@@ -250,6 +273,44 @@
 										</td>
 									{/if}
 								{/each}
+								{#if palette.unsafeChromas.length > 0}
+									<td
+										class="distance-cell horizontal-distance-cell chroma-divider"
+										title="CIEDE2000 across the safe / unsafe chroma boundary">
+										{formatDistance(
+											section.crossHorizontalDistances[lightnessIndex],
+										)}
+									</td>
+									{#each row.unsafeCells as cell, chromaIndex (chromaIndex)}
+										<td
+											class="palette-cell"
+											title={cell === null ?
+												`Unavailable for this hue and lightness`
+											:	undefined}>
+											<svg
+												aria-hidden="true"
+												class="cell-swatch"
+												preserveAspectRatio="none"
+												viewBox="0 0 1 1">
+												<rect
+													fill={cell ?? `rgb(255 255 255 / 0.04)`}
+													height="1"
+													width="1" />
+											</svg>
+										</td>
+										{#if chromaIndex < palette.unsafeChromas.length - 1}
+											<td
+												class="distance-cell horizontal-distance-cell"
+												title="CIEDE2000 between adjacent unsafe chroma columns">
+												{formatDistance(
+													section.unsafeHorizontalDistances[lightnessIndex]?.[
+														chromaIndex
+													],
+												)}
+											</td>
+										{/if}
+									{/each}
+								{/if}
 							</tr>
 							{#if lightnessIndex < section.rows.length - 1}
 								<tr class="distance-row">
@@ -273,6 +334,27 @@
 												class="distance-cell"></td>
 										{/if}
 									{/each}
+									{#if palette.unsafeChromas.length > 0}
+										<td
+											aria-hidden="true"
+											class="distance-cell chroma-divider"></td>
+										{#each palette.unsafeChromas as chroma, chromaIndex (chromaIndex)}
+											<td
+												class="distance-cell"
+												title="CIEDE2000 between adjacent lightness rows">
+												{formatDistance(
+													section.unsafeVerticalDistances[lightnessIndex]?.[
+														chromaIndex
+													],
+												)}
+											</td>
+											{#if chromaIndex < palette.unsafeChromas.length - 1}
+												<td
+													aria-hidden="true"
+													class="distance-cell"></td>
+											{/if}
+										{/each}
+									{/if}
 								</tr>
 							{/if}
 						{/each}
@@ -388,6 +470,7 @@
 		background: rgb(255 255 255 / 0.03);
 		border: 1px solid rgb(255 255 255 / 0.12);
 		border-radius: 10px;
+		max-width: 100%;
 		padding: 0.75rem;
 	}
 	.palette-title {
@@ -435,6 +518,13 @@
 		}
 		.horizontal-distance-cell {
 			width: 26px;
+		}
+		.unsafe-header {
+			color: rgb(255 204 153 / 0.85);
+		}
+		.palette-header.chroma-divider,
+		.distance-cell.chroma-divider {
+			border-left: 2px solid rgb(255 255 255 / 0.34);
 		}
 		.distance-row .distance-cell {
 			height: 12px;

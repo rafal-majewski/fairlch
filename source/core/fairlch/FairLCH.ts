@@ -42,6 +42,8 @@ interface ReferenceRing {
 	readonly lightness: number;
 }
 let gamutTableCache: GamutTable | null = null;
+const exactMinimaxArcCache = new Map<number, number>();
+const coarseMinimaxArcCache = new Map<number, number>();
 let lightnessMappingCache: MonotonicMapping | null = null;
 let hueMappingCache: MonotonicMapping | null = null;
 const exactMinimaxCache = new Map<number, number>();
@@ -642,19 +644,79 @@ function chromaArcLength(
 		precise ? gaussLegendreData : coarseGaussLegendreData,
 	);
 }
+function minimaxArcLength(culoriLightness: number, precise = true): number {
+	const cache = precise ? exactMinimaxArcCache : coarseMinimaxArcCache;
+	const key = quantize(culoriLightness);
+	const cached = cache.get(key);
+	if (cached !== undefined) {
+		return cached;
+	}
+	const minimaxCuloriChroma = getTableMinimaxCuloriChroma(culoriLightness);
+	if (minimaxCuloriChroma <= 1e-9) {
+		cache.set(key, 0);
+		return 0;
+	}
+	const arcAtHue = (hueRadians: number): number => {
+		return chromaArcLength(
+			culoriLightness,
+			minimaxCuloriChroma,
+			radiansToDegrees(hueRadians),
+			precise,
+		);
+	};
+	const sampleCount = 12;
+	const step = twoPi / sampleCount;
+	let bestHue = 0;
+	let best = Number.POSITIVE_INFINITY;
+	for (let index = 0; index < sampleCount; index = index + 1) {
+		const hue = index * step;
+		const value = arcAtHue(hue);
+		if (value < best) {
+			best = value;
+			bestHue = hue;
+		}
+	}
+	const ratio = (Math.sqrt(5) - 1) / 2;
+	let left = bestHue - step;
+	let right = bestHue + step;
+	let innerLeft = right - ratio * (right - left);
+	let innerRight = left + ratio * (right - left);
+	let valueOfInnerLeft = arcAtHue(innerLeft);
+	let valueOfInnerRight = arcAtHue(innerRight);
+	for (let iteration = 0; iteration < 14; iteration = iteration + 1) {
+		if (valueOfInnerLeft < valueOfInnerRight) {
+			right = innerRight;
+			innerRight = innerLeft;
+			valueOfInnerRight = valueOfInnerLeft;
+			innerLeft = right - ratio * (right - left);
+			valueOfInnerLeft = arcAtHue(innerLeft);
+		} else {
+			left = innerLeft;
+			innerLeft = innerRight;
+			valueOfInnerLeft = valueOfInnerRight;
+			innerRight = left + ratio * (right - left);
+			valueOfInnerRight = arcAtHue(innerRight);
+		}
+	}
+	const result = Math.min(
+		best,
+		valueOfInnerLeft,
+		valueOfInnerRight,
+		arcAtHue((left + right) / 2),
+	);
+	if (cache.size > 50000) {
+		cache.clear();
+	}
+	cache.set(key, result);
+	return result;
+}
 function computeFairChromaFromCulori(
 	culoriLightness: number,
 	culoriChroma: number,
 	culoriHueDegrees: number,
-	minimaxCuloriChroma: number,
 	precise = true,
 ): number {
-	const total = chromaArcLength(
-		culoriLightness,
-		minimaxCuloriChroma,
-		culoriHueDegrees,
-		precise,
-	);
+	const total = minimaxArcLength(culoriLightness, precise);
 	if (total <= 0) {
 		return 0;
 	}
@@ -674,12 +736,7 @@ function findCuloriChromaForFairChroma(
 	if (fairChroma <= 0 || maximalCuloriChroma <= 0) {
 		return 0;
 	}
-	const total = chromaArcLength(
-		culoriLightness,
-		minimaxCuloriChroma,
-		culoriHueDegrees,
-		precise,
-	);
+	const total = minimaxArcLength(culoriLightness, precise);
 	if (total <= 0) {
 		return 0;
 	}
@@ -722,7 +779,6 @@ function getMaxWebChromaForTableCoordinates(
 			culoriLightness,
 			maximalCuloriChroma,
 			culoriHueDegrees,
-			minimaxCuloriChroma,
 			precise,
 		),
 	);
@@ -818,13 +874,7 @@ function convertCuloriColorToFairLCH(
 ): types_.FairLCHColor {
 	const lightness = computeFairLightnessExact(color.l);
 	const hue = computeFairHueExact(degreesToRadians(color.h));
-	const minimax = computeLowestHighestChromaExact(color.l);
-	const chroma = computeFairChromaFromCulori(
-		color.l,
-		color.c,
-		color.h,
-		minimax,
-	);
+	const chroma = computeFairChromaFromCulori(color.l, color.c, color.h);
 	return createFairLCHColor(lightness, chroma, hue);
 }
 function tryConvertFairLCHToCuloriColor(
@@ -873,12 +923,10 @@ function convertCuloriColorToFairLCHWithTables(
 		precise ?
 			computeFairHueExact(degreesToRadians(color.h))
 		:	getHueMapping().mapCuloriToWeb(wrapRadians(degreesToRadians(color.h)));
-	const minimax = getTableMinimaxCuloriChroma(color.l);
 	const chroma = computeFairChromaFromCulori(
 		color.l,
 		color.c,
 		color.h,
-		minimax,
 		precise,
 	);
 	return createFairLCHColor(lightness, chroma, hue);
@@ -1025,6 +1073,7 @@ export {
 	interpolateFairLCHColors,
 	isCuloriColorInGamut,
 	isCuloriColorValid,
+	minimaxArcLength,
 	oklchToCss,
 	oklchToRgb,
 	oklchToRgbHex,

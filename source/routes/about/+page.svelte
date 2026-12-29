@@ -25,17 +25,16 @@
 		</li>
 		<li class="panel-item">
 			<strong>Chroma:</strong> CIEDE2000 perceptual arc length from gray, divided
-			by the arc length from gray to the minimax gamut chroma at the same lightness
-			and hue. Equal steps of chroma are therefore equally different. A gamut check
-			succeeds if a color fits in sRGB, Display-P3 or Rec.2020.
+			by the minimum across hues at the same lightness of the arc length to the minimax
+			gamut chroma. Equal steps of chroma are therefore equal across hues at a given
+			lightness. A gamut check succeeds if a color fits in sRGB, Display-P3 or Rec.2020.
 		</li>
 	</ul>
 	<p class="panel-text">
 		The minimax chroma is the smallest per-hue maximum across all hues at a
 		given lightness. Therefore FairLCH chroma <code>1</code> is safe for all
-		hues at that lightness, while hues with a wider gamut allow chroma values
-		above <code>1</code>. For every lightness/hue the maximum possible chroma is
-		computed from the gamut boundary and can be greater than 1.
+		hues at that lightness, while values above <code>1</code> may not fit every hue
+		or lightness.
 	</p>
 </section>
 

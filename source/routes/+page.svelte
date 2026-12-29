@@ -9,9 +9,10 @@
 	<h1>FairLCH</h1>
 	<p class="lead">
 		A perceptual color model built on OKLCH: lightness and hue are warped by
-		CIEDE2000 arc length, and chroma is normalized so that value
-		<code>1</code> is the safe minimax bound across all hues at a given
-		lightness. Wider hues can go past <code>1</code> up to the gamut boundary.
+		CIEDE2000 arc length, and chroma is normalized to the minimum hue-ray arc
+		length to the minimax gamut chroma, so value <code>1</code> is safe for
+		every hue at that lightness. Values above <code>1</code> may not be displayable
+		for all hues.
 	</p>
 	<p class="lead">
 		The whole site is server-rendered. Controls are plain GET forms and URL
@@ -83,14 +84,15 @@
 			(the lightness/chroma ring with the largest circumference).
 		</li>
 		<li class="notes-item">
-			<strong>Chroma:</strong> perceptual arc length from gray divided by the arc
-			length to the minimax gamut chroma at that lightness and hue. Gamut checks use
-			the union of sRGB, Display-P3 and Rec.2020.
+			<strong>Chroma:</strong> perceptual arc length from gray divided by the minimum,
+			across hues at that lightness, of the arc length to the minimax chroma. Equal
+			chroma steps are therefore equal across hues at a given lightness. Gamut checks
+			use sRGB, Display-P3 and Rec.2020.
 		</li>
 		<li class="notes-item">
-			<strong>Chroma above 1:</strong> for hues with a larger gamut than the minimax
-			bound, FairLCH chroma can exceed 1. The cylinder viewer draws this as hills/bumps
-			on the outer surface.
+			<strong>Chroma above 1:</strong> values above 1 may not fit every hue or lightness.
+			The cylinder viewer draws values above radius 1 as hills/bumps on the outer
+			surface.
 		</li>
 	</ul>
 </section>
