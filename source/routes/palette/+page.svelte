@@ -147,7 +147,7 @@
 		Lightnesses ({Math.round(paletteState.lightnessSteps).toString(10)})
 		<output>{Math.round(paletteState.lightnessSteps).toString(10)}</output>
 		<input
-			max="12"
+			max="36"
 			min="1"
 			name="lightnesses"
 			oninput={(event): void => {

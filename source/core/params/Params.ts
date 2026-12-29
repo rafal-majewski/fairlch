@@ -248,7 +248,7 @@ function parsePalettePageState(
 		chromaSteps: parseInteger(searchParams, `chromas`, 5, 1, 12),
 		hueOffsetDegrees: parseNumber(searchParams, `hueOffset`, 28.07, 0, 360),
 		hues: parseInteger(searchParams, `hues`, 3, 1, 12),
-		lightnessSteps: parseInteger(searchParams, `lightnesses`, 5, 1, 12),
+		lightnessSteps: parseInteger(searchParams, `lightnesses`, 5, 1, 36),
 		model: parseColorModel(searchParams, `model`, `fairlch`),
 	};
 }
